@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.DS_Store
+
+# 실험 결과는 스크립트를 실행해 다시 만든다 (CSV, JSONL, 요약, 로그, 그림)
+experiments/results/
+*.csv
+*.jsonl

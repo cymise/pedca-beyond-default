@@ -1,0 +1,130 @@
+/* 배치 그림이 주인공이므로 UI는 조용하게. 색은 팔레트(Okabe-Ito)와 겹치지
+   않는 무채색으로 두어, 화면의 색이 전부 데이터를 뜻하게 한다. */
+:root {
+  --bg: #f6f7f8;
+  --panel: #ffffff;
+  --line: #d8dcdf;
+  --ink: #1b1f23;
+  --muted: #6a737d;
+  --accent: #0072b2;
+  --warn: #d55e00;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+        "Noto Sans KR", Segoe UI, sans-serif;
+}
+header {
+  display: flex; align-items: baseline; gap: 12px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+header h1 { font-size: 14px; margin: 0; letter-spacing: -0.01em; }
+header .sub { color: var(--muted); font-size: 12px; }
+header .spacer { flex: 1; }
+
+.layout { display: flex; align-items: stretch; height: calc(100vh - 42px); }
+aside {
+  width: 330px; flex: none; background: var(--panel);
+  border-right: 1px solid var(--line); padding: 12px; overflow-y: auto;
+  max-height: calc(100vh - 42px);
+}
+/* 좌우 두 열이 각자 스크롤한다. 한 덩어리로 스크롤하면 사이드바가 길어질 때
+   본문이 화면 밖으로 밀린다. */
+main { flex: 1; padding: 12px 16px; overflow: auto; max-height: calc(100vh - 42px); }
+
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 10px; padding: 8px 10px 10px; }
+legend { font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 4px; }
+label { display: block; font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
+label.inline { display: flex; align-items: center; gap: 6px; margin: 3px 0; color: var(--ink); }
+input[type=number], input[type=text], select {
+  width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px;
+  background: #fff; font: inherit; font-size: 12px;
+}
+input[type=checkbox] { margin: 0; }
+.row { display: flex; gap: 6px; }
+.row > * { flex: 1; min-width: 0; }
+
+button {
+  font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 5px;
+  border: 1px solid var(--line); background: #fff; cursor: pointer;
+}
+button:hover:not(:disabled) { background: #eef1f3; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: #005c8f; }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.tabs button.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+.panel { display: none; }
+.panel.active { display: block; }
+
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 12px;
+}
+.card h2 { font-size: 12px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+.figure { overflow: auto; }
+.figure svg { display: block; max-width: 100%; height: auto; }
+.figure svg [data-node] { cursor: pointer; }
+.figure svg [data-node]:hover { stroke: #1b1f23; stroke-width: 2; }
+
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+td.num, th.num { font-variant-numeric: tabular-nums; font-family: var(--mono); }
+tr.dim td { color: var(--muted); }
+
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.metric { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+.metric .k { font-size: 11px; color: var(--muted); }
+.metric .v { font-size: 17px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.metric .c { font-size: 11px; color: var(--warn); margin-top: 3px; line-height: 1.35; }
+
+.warn {
+  border-left: 3px solid var(--warn); background: #fff7f0; padding: 7px 10px;
+  margin-bottom: 8px; font-size: 12px; border-radius: 0 4px 4px 0;
+}
+.note {
+  border-left: 3px solid var(--line); background: #f2f4f5; padding: 7px 10px;
+  margin-bottom: 8px; font-size: 12px; color: var(--muted); border-radius: 0 4px 4px 0;
+}
+.progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+.status { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
+.bss-head { display: flex; align-items: center; gap: 6px; }
+.bss-head .dot { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.small { font-size: 11px; color: var(--muted); }
+.preset { width: 100%; text-align: left; margin-bottom: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip {
+  font-size: 11px; padding: 1px 6px; border-radius: 10px; background: #eef1f3;
+  border: 1px solid var(--line); font-family: var(--mono);
+}
+.chip.bad { background: #fdece0; border-color: #f0c8a8; color: #8a3b00; }
+
+/* --- BSS 카드 안의 접힌 절 (EDCA·P-EDCA·트래픽·플로우) ---------------
+   손잡이가 늘어나 한 화면에 다 펼치면 사이드바가 수천 픽셀이 된다. 자주 안 만지는
+   것은 접어 두고, **기본값에서 벗어난 절만** 펼쳐 보게 한다. */
+details.sub { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+details.sub > summary {
+  font-size: 11px; color: var(--muted); cursor: pointer; font-weight: 600;
+  list-style: revert;
+}
+details.sub[open] > summary { margin-bottom: 6px; color: var(--ink); }
+details.sub .row { margin-bottom: 4px; }
+
+/* AC별 표는 칸이 좁다 — 숫자만 보이면 되므로 패딩을 줄이고 단위를 헤더에 둔다. */
+table.edca { font-size: 11px; }
+table.edca th, table.edca td { padding: 2px 3px; text-align: center; }
+table.edca th:first-child, table.edca td:first-child { text-align: left; }
+table.edca input[type=number] { padding: 2px 3px; font-size: 11px; text-align: right; }
+
+.flow-list { border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 4px; }
+.flow {
+  border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; margin: 4px 0;
+  background: #fafbfc;
+}

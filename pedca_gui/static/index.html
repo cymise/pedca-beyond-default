@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>P-EDCA-SIM V2 — 시뮬레이션 GUI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>P-EDCA-SIM V2</h1>
+  <span class="sub">IEEE 802.11bn P-EDCA 채널 접속 시뮬레이터</span>
+  <span class="spacer"></span>
+  <span class="sub" id="seedLabel"></span>
+</header>
+
+<div class="layout">
+<aside>
+  <fieldset>
+    <legend>프리셋 — 무엇을 보고 싶은가</legend>
+    <div id="presets"></div>
+    <div class="small" id="presetWhy"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>시나리오 프리셋 — 원문 재현</legend>
+    <div id="scenarioPresets"></div>
+    <div class="small" id="scenarioWhy"></div>
+    <div id="scenarioParams"></div>
+    <div class="btns" id="scenarioApplyRow" style="display:none">
+      <button class="primary" id="scenarioApply">폼에 채우기</button>
+      <button id="scenarioClear">해제</button>
+    </div>
+    <div class="small" id="scenarioState"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>공통</legend>
+    <div class="row">
+      <div><label>PHY 모델</label>
+        <select id="phy_model">
+          <option value="ideal">ideal (배치 없음)</option>
+          <option value="simple">simple (좌표+경로손실)</option>
+          <option value="precise">precise (SINR 판정)</option>
+        </select></div>
+      <div><label>seed</label><input type="number" id="seed" value="1"></div>
+    </div>
+    <div class="row">
+      <div><label>시뮬레이션 시간 (ms)</label><input type="number" id="sim_time_ms" value="500" min="1"></div>
+      <div><label>MCS</label><input type="number" id="mcs" value="7" min="0" max="11"></div>
+    </div>
+    <label class="inline"><input type="checkbox" id="rts_cts" checked disabled>
+      RTS/CTS로 TXOP 개시 <span class="chip">미배선</span></label>
+    <div class="small" id="rtsCtsNote"></div>
+    <label class="inline"><input type="checkbox" id="trace_frames" checked> 프레임 타임라인 기록
+      <span class="small">(메모리)</span></label>
+    <label class="inline"><input type="checkbox" id="strict_standard">
+      표준 밖 P-EDCA 조합을 <strong>막는다</strong> (strict)</label>
+    <div class="small">끄면 막지 않고 경고만 띄운다 — AGILE LOW처럼 일부러 벗어나는
+      연구용 설정을 쓸 수 있게.</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>배치</legend>
+    <div class="row">
+      <div><label>사이트</label>
+        <select id="layout">
+          <option value="single">단일</option>
+          <option value="grid">격자</option>
+          <option value="line">일렬</option>
+        </select></div>
+      <div><label>열 수</label><input type="number" id="columns" value="2" min="1"></div>
+    </div>
+    <div class="row">
+      <div><label>AP 간격 (m)</label><input type="number" id="ap_spacing_m" value="30" step="1" min="1"></div>
+      <div><label>shadowing σ (dB)</label><input type="number" id="shadowing_sigma_db" value="0" step="0.5" min="0"></div>
+    </div>
+    <label class="inline"><input type="checkbox" id="walls_between_bss"> BSS 사이에 벽</label>
+    <label>경로손실</label>
+    <select id="path_loss">
+      <option value="tgax_enterprise">TGax Enterprise</option>
+      <option value="tgax_residential">TGax Residential</option>
+      <option value="tgax_indoor_small_bss">TGax Indoor small BSS</option>
+    </select>
+  </fieldset>
+
+  <fieldset>
+    <legend>이력 비교 (호환 플래그)</legend>
+    <details id="compatGroup">
+      <summary class="small">BUG-14/15/16 이전 동작으로 되돌리기 — 기본 전부 꺼짐</summary>
+      <div id="compatFlags"></div>
+      <div class="warn small" id="compatNote"></div>
+    </details>
+  </fieldset>
+
+  <fieldset>
+    <legend>BSS별 설정</legend>
+    <div id="bssList"></div>
+    <div class="btns">
+      <button id="addBss">+ BSS</button>
+      <button id="delBss">− BSS</button>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>실행</legend>
+    <div class="btns">
+      <button class="primary" id="btnRun">▶ 실행</button>
+      <button id="btnPause">⏸ 일시정지</button>
+      <button id="btnStep">▶| 1 ms</button>
+      <button id="btnReset">↺ 초기화</button>
+    </div>
+    <label>지정 시각까지 (ms)</label>
+    <div class="row">
+      <input type="number" id="untilMs" placeholder="예: 200">
+      <button id="btnRunUntil">진행</button>
+    </div>
+    <div class="progress" style="margin-top:8px"><div id="progressBar"></div></div>
+    <div class="status" id="statusLine">준비</div>
+  </fieldset>
+</aside>
+
+<main>
+  <div class="tabs">
+    <button data-tab="placement" class="active">배치</button>
+    <button data-tab="timeline">타임라인</button>
+    <button data-tab="results">결과</button>
+  </div>
+
+  <!-- ================= 배치 ================= -->
+  <section class="panel active" id="tab-placement">
+    <div id="placementWarnings"></div>
+    <div class="card">
+      <h2>표시</h2>
+      <div class="chips" style="gap:10px">
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_cell_radius" checked> 셀 반경</label>
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_walls" checked> 벽</label>
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_hidden" checked> 히든 쌍</label>
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_asymmetric"> 비대칭 쌍 전부</label>
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_below_mcs" checked> 링크 예산 미달</label>
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_labels" checked> 노드 번호</label>
+        <label class="inline"><input type="checkbox" class="pv" id="pv_show_grid" checked> 격자</label>
+        <label class="inline">도달 반경 링
+          <select id="pv_rings" class="pv" style="width:auto">
+            <option value="none">없음</option>
+            <option value="selected">선택 노드</option>
+            <option value="aps">AP 전부</option>
+          </select></label>
+        <label class="inline">라벨
+          <select id="pv_lang" class="pv" style="width:auto">
+            <option value="ko">한국어</option>
+            <option value="en">English</option>
+          </select></label>
+      </div>
+      <div class="btns">
+        <button id="btnSvg">SVG 내보내기</button>
+        <button id="btnPdf">PDF 내보내기 (논문용, 영문 라벨)</button>
+        <button id="btnClearSel">선택 해제</button>
+      </div>
+    </div>
+    <div class="card figure" id="placementFigure"></div>
+    <div class="card" id="selectedCard" style="display:none">
+      <h2>선택 노드</h2>
+      <div id="selectedInfo"></div>
+    </div>
+    <div class="card">
+      <h2>센싱 요약</h2>
+      <div id="sensingSummary"></div>
+    </div>
+    <div class="card">
+      <h2>링크 예산 (STA ↔ 자기 AP)</h2>
+      <div id="linkBudget"></div>
+    </div>
+  </section>
+
+  <!-- ================= 타임라인 ================= -->
+  <section class="panel" id="tab-timeline">
+    <div class="card">
+      <h2>구간</h2>
+      <div class="row" style="max-width:640px">
+        <div><label>시작 (ms)</label><input type="number" id="tlStart" value="0" step="0.5"></div>
+        <div><label>길이 (ms)</label><input type="number" id="tlSpan" value="5" step="0.5" min="0.1"></div>
+        <div style="align-self:end"><button id="tlLoad">불러오기</button></div>
+        <div style="align-self:end"><button id="tlLatest">최근 구간</button></div>
+        <div style="align-self:end"><button id="tlPdf">PDF</button></div>
+      </div>
+      <label class="inline" style="margin-top:6px"><input type="checkbox" id="tlFollow"> 실행 중 따라가기</label>
+      <div class="small" id="tlSummary"></div>
+    </div>
+    <div class="card figure" id="timelineFigure">
+      <div class="note">세션을 시작하고 구간을 불러오면 여기 그려진다.
+        기록은 <span class="chip">trace.frames</span>가 켜져 있어야 한다.</div>
+    </div>
+  </section>
+
+  <!-- ================= 결과 ================= -->
+  <section class="panel" id="tab-results">
+    <div id="resultWarnings"></div>
+    <div class="card">
+      <div class="btns">
+        <button id="resLoad">결과 갱신</button>
+        <label class="inline">분포
+          <select id="resMode" style="width:auto">
+            <option value="ccdf">CCDF (꼬리, 로그)</option>
+            <option value="cdf">CDF</option>
+          </select></label>
+        <button id="resPdf">분포 PDF</button>
+        <label class="inline"><input type="checkbox" id="resFollow"> 실행 중 갱신</label>
+      </div>
+    </div>
+    <div class="card"><h2>AC_VO 지연</h2><div id="latencyTable"></div></div>
+    <div class="card figure" id="latencyChart"></div>
+    <div class="card figure" id="occupancyChart"></div>
+    <div class="card" id="kpiCard" style="display:none">
+      <h2>원문 대조 <span class="small" id="kpiDoc"></span></h2>
+      <div id="kpiPanel"></div>
+    </div>
+    <div class="card"><h2>매체 · P-EDCA</h2><div class="metric-grid" id="mediumMetrics"></div></div>
+    <div class="card"><h2>STA별</h2><div id="staTable"></div></div>
+    <div class="card">
+      <h2>설정 요약</h2>
+      <div class="small">`RunResult.config_summary()`를 그대로 보여준다 — 키를
+        하드코딩하지 않으므로 시뮬레이터가 키를 늘리면 여기 자동으로 뜬다.</div>
+      <div id="configSummary"></div>
+    </div>
+  </section>
+</main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

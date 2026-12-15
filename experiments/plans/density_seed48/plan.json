@@ -1,0 +1,163 @@
+{
+  "bandwidth_mhz": 80,
+  "candidate_labels": [
+    "a2_cw7-7_ds0_p1_q2",
+    "a2_cw7-7_ds0_p4_q1",
+    "a2_cw3-7_ds0_p4_q1",
+    "a1_cw3-7_ds0_p4_q1",
+    "a2_cw1-3_ds0_p4_q1"
+  ],
+  "cells": [
+    {
+      "cell_id": "n4_vo4_msdu160",
+      "num_sta": 4,
+      "num_vo": 4,
+      "vo_msdu_bytes": 160
+    },
+    {
+      "cell_id": "n8_vo4_msdu160",
+      "num_sta": 8,
+      "num_vo": 4,
+      "vo_msdu_bytes": 160
+    },
+    {
+      "cell_id": "n12_vo4_msdu160",
+      "num_sta": 12,
+      "num_vo": 4,
+      "vo_msdu_bytes": 160
+    },
+    {
+      "cell_id": "n16_vo4_msdu1600",
+      "num_sta": 16,
+      "num_vo": 4,
+      "vo_msdu_bytes": 1600
+    },
+    {
+      "cell_id": "n16_vo4_msdu16000",
+      "num_sta": 16,
+      "num_vo": 4,
+      "vo_msdu_bytes": 16000
+    },
+    {
+      "cell_id": "n16_vo8_msdu1600",
+      "num_sta": 16,
+      "num_vo": 8,
+      "vo_msdu_bytes": 1600
+    },
+    {
+      "cell_id": "n16_vo8_msdu16000",
+      "num_sta": 16,
+      "num_vo": 8,
+      "vo_msdu_bytes": 16000
+    },
+    {
+      "cell_id": "n16_vo12_msdu1600",
+      "num_sta": 16,
+      "num_vo": 12,
+      "vo_msdu_bytes": 1600
+    },
+    {
+      "cell_id": "n16_vo12_msdu16000",
+      "num_sta": 16,
+      "num_vo": 12,
+      "vo_msdu_bytes": 16000
+    },
+    {
+      "cell_id": "n16_vo16_msdu1600",
+      "num_sta": 16,
+      "num_vo": 16,
+      "vo_msdu_bytes": 1600
+    },
+    {
+      "cell_id": "n16_vo16_msdu16000",
+      "num_sta": 16,
+      "num_vo": 16,
+      "vo_msdu_bytes": 16000
+    },
+    {
+      "cell_id": "n16_vo4_msdu160",
+      "num_sta": 16,
+      "num_vo": 4,
+      "vo_msdu_bytes": 160
+    },
+    {
+      "cell_id": "n16_vo8_msdu160",
+      "num_sta": 16,
+      "num_vo": 8,
+      "vo_msdu_bytes": 160
+    },
+    {
+      "cell_id": "n16_vo12_msdu160",
+      "num_sta": 16,
+      "num_vo": 12,
+      "vo_msdu_bytes": 160
+    },
+    {
+      "cell_id": "n16_vo16_msdu160",
+      "num_sta": 16,
+      "num_vo": 16,
+      "vo_msdu_bytes": 160
+    }
+  ],
+  "comparisons": [
+    {
+      "candidate": "a2_cw7-7_ds0_p4_q1",
+      "reference": "a2_cw7-7_ds0_p1_q2"
+    },
+    {
+      "candidate": "a2_cw3-7_ds0_p4_q1",
+      "reference": "a2_cw7-7_ds0_p4_q1"
+    },
+    {
+      "candidate": "a1_cw3-7_ds0_p4_q1",
+      "reference": "a2_cw3-7_ds0_p4_q1"
+    },
+    {
+      "candidate": "a2_cw1-3_ds0_p4_q1",
+      "reference": "a2_cw3-7_ds0_p4_q1"
+    },
+    {
+      "candidate": "a2_cw3-7_ds0_p4_q1",
+      "reference": "a2_cw7-7_ds0_p1_q2"
+    },
+    {
+      "candidate": "a1_cw3-7_ds0_p4_q1",
+      "reference": "a2_cw7-7_ds0_p1_q2"
+    },
+    {
+      "candidate": "a2_cw1-3_ds0_p4_q1",
+      "reference": "a2_cw7-7_ds0_p1_q2"
+    }
+  ],
+  "confidence": {
+    "method": "paired seed Student-t CI95",
+    "n": 5,
+    "t": 2.776
+  },
+  "criteria": {
+    "be_warning": "STA/AP 평균 감소 >= 10%는 별도 경고; BE 없는 셀은 비용 미정",
+    "k1_i": "후보−사전고정 기준 paired CI95 하한 > 0 및 기준 대비 평균 손해 >= 10%",
+    "k1_ii": "기본값 대비 이득 <= 0 및 후보−기본값 paired CI95 하한 > 0",
+    "k1_iii": "기본값 대비 BE TXOP 합계 평균 감소 >= 10% 또는 후보 VO 폐기 발생",
+    "k2": "K1 미충족 및 (비교쌍 CI95가 0 포함 또는 상대 손해 < 10%); 동등성 입증 아님",
+    "k3": "paired CI95 폭 > |paired 평균|; K2와 함께 보고"
+  },
+  "decision": "DECISIONS.md 결정 20 (2026-10-29)",
+  "episode_us": 5000000,
+  "format": 1,
+  "metric": "worst_vo_p95_us",
+  "multiplicity": {
+    "adjustment": "없음; 비교쌍 7개 × 셀 15개, 개별 CI95",
+    "nominal_pair_cell_comparisons": 105
+  },
+  "original_execution_source": "bcb944d",
+  "run_count": 375,
+  "seeds": [
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "selection": "독립 seed에서 재선택 금지; 사전 고정 비교쌍별 증거만 보고"
+}
