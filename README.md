@@ -6,8 +6,8 @@ Code for verifying and reproducing the results of the paper
 The repository implements Prioritized EDCA (P-EDCA) from the IEEE 802.11bn (Wi-Fi 8) draft in a discrete-time MAC
 simulator with a 1 µs time step. On top of the simulator, it evaluates static configurations, measures the headroom
 (the upper bound on the gain) of each scenario, and evaluates a rule-based controller and reinforcement learning
-(TabularQ, DQN) controllers. [REPRODUCE.md](REPRODUCE.md) (written in Korean) lists the script that produces each
-table and figure of the paper.
+(TabularQ, DQN) controllers. [REPRODUCE.md](REPRODUCE.md) lists the script that produces each table, figure and
+in-text number of the paper.
 
 ## Citation
 

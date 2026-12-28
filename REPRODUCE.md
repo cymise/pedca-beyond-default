@@ -1,205 +1,235 @@
-# 논문 결과 재현 안내
+# Reproducing the results of the paper
 
-이 문서는 논문 **"기본값을 넘어: 차세대 무선랜 P-EDCA 적응은 언제 이득이 되는가"** 의 모든 표와 그림을
-이 저장소에서 다시 만드는 방법을 정리한다. 명령은 모두 **저장소 루트에서** 실행한다.
+This guide explains how to regenerate, from this repository, every table and figure and the numbers quoted in the
+text of the paper **"Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?"**.
+Run all commands **from the repository root**.
 
-목차
+Contents
 
-1. [환경과 결정성](#1-환경과-결정성)
-2. [seed 세트](#2-seed-세트)
-3. [이름 대응표(논문 이름과 코드 이름)](#3-이름-대응표논문-이름과-코드-이름)
-4. [결과 폴더 구조와 공통 변수](#4-결과-폴더-구조와-공통-변수)
-5. [계산 비용](#5-계산-비용)
-6. [논문 항목 대응표(마스터 표)](#6-논문-항목-대응표마스터-표)
-7. [단계별 실행(의존 순서)](#7-단계별-실행의존-순서)
-8. [그림 다시 만들기](#8-그림-다시-만들기)
-9. [시험 실행](#9-시험-실행)
-10. [확인 필요 항목 모음](#10-확인-필요-항목-모음)
+1. [Environment and determinism](#1-environment-and-determinism)
+2. [Seed sets](#2-seed-sets)
+3. [Names in the paper and in the code](#3-names-in-the-paper-and-in-the-code)
+4. [Result folders and shared variables](#4-result-folders-and-shared-variables)
+5. [Computational cost](#5-computational-cost)
+6. [Master mapping of paper items](#6-master-mapping-of-paper-items)
+7. [Step-by-step execution in dependency order](#7-step-by-step-execution-in-dependency-order)
+8. [Regenerating the figures](#8-regenerating-the-figures)
+9. [Additional experiments not reported in the paper](#9-additional-experiments-not-reported-in-the-paper)
+10. [Running the tests](#10-running-the-tests)
+11. [Items to be confirmed](#11-items-to-be-confirmed)
 
-> **단계 이름에 대해.** 이 문서의 `P-1`, `4-1`, `6-3` 같은 이름은 실행 단계의 이름이고 결과 폴더 이름의 앞부분이다.
-> 논문의 절 번호와는 관계가 없다(예: 단계 `4-1`은 논문 4.1절의 표 VII을 만들지만, 단계 `6-3`은 논문 6.3절과 6.5절에 함께 쓰인다).
+Appendix: [differences between the original runs and this guide](#appendix-differences-between-the-original-runs-and-this-guide)
+
+> **About step names.** Names such as `P-1`, `4-1` and `6-3` in this guide are names of execution steps and the
+> first part of the result folder names. They are not section numbers of the paper (for example, step `4-1` produces
+> Table 3 in Section 4.1, whereas step `6-3` feeds both Section 6.3 and Section 6.4).
 
 ---
 
-## 1. 환경과 결정성
+## 1. Environment and determinism
 
-### 1.1 설치
+### 1.1 Installation
 
 ```bash
-git clone <이 저장소 URL> pedca-beyond-default
+git clone <repository URL> pedca-beyond-default
 cd pedca-beyond-default
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"          # pytest, pytest-xdist
-pip install matplotlib           # 그림(8절)만, --data-only면 불필요
+pip install matplotlib           # figures only (Section 8); not needed with --data-only
 ```
 
-| 용도 | 인터프리터 | 비고 |
+| Use | Interpreter | Notes |
 |---|---|---|
-| 계획(plan), 관문 대조(compat, check), 요약(summarize), 감사(audit) | CPython 3.10 이상 (`python3`) | 표준 라이브러리만 |
-| 시뮬레이션 워커(`run`, 학습의 에피소드 워커) | **PyPy 3 권장** (`pypy3`) | CPython과 결과가 바이트 단위로 같고 몇 배 빠르다 |
-| DQN 학습자, DQN 체크포인트(`.npz`)를 읽는 평가 계획 단계 | CPython + numpy | 논문 결과는 Python 3.11 + numpy 1.26.4(OpenBLAS), BLAS 단일 스레드로 만들었다 |
+| Planning (plan), gate checks (compat, check), summaries (summarize), audits (audit) | CPython 3.10 or later (`python3`) | Standard library only |
+| Simulation workers (`run`, episode workers during training) | **PyPy 3 recommended** (`pypy3`) | Results are byte-identical to CPython and several times faster |
+| DQN learner, and evaluation-plan steps that read DQN checkpoints (`.npz`) | CPython + numpy | The paper results were produced with Python 3.11 + numpy 1.26.4 (OpenBLAS), with single-threaded BLAS |
 
-DQN 학습 전에는 BLAS를 단일 스레드로 고정한다.
+Before DQN training, fix BLAS to a single thread.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 ```
 
-### 1.2 git 저장소가 필요하다
+### 1.2 A git repository is required
 
-실험 러너의 `plan` 단계는 `git rev-parse HEAD`와 `git show HEAD:<경로>`로 **계획 파일과 시뮬레이터 소스가 커밋되어 있는지**
-확인하고, 그 커밋과 소스 SHA-256을 계획에 기록한다. 이후 `run`, `summarize`, `audit`은 소스가 그대로인지 다시 대조한다.
-따라서 다음을 지킨다.
+The `plan` stage of each runner uses `git rev-parse HEAD` and `git show HEAD:<path>` to check that **the plan file and
+the simulator sources are committed**, and records that commit and the SHA-256 of the sources in the plan. The later
+`run`, `summarize` and `audit` stages check again that the sources are unchanged. Therefore:
 
-- `git clone`으로 받은 저장소에서 실행한다. 압축 파일로 받았다면 `git init && git add -A && git commit -m snapshot`을 먼저 한다.
-- 실행 도중에는 추적 파일을 고치지 않는다(`git status --porcelain --untracked-files=no`가 비어 있어야 한다).
-- 결과 폴더 `experiments/results/`는 git 밖이다(`.gitignore`). 결과를 커밋하지 않는다.
-- 일부 단계는 **앞 단계의 실행 기록이 같은 git 이력 안의 커밋에서 나왔는지** 확인한다(예: 단계 5-4가 단계 P-3의 매니페스트를 읽을 때).
-  앞 단계부터 같은 클론에서 차례로 실행하면 문제가 없다.
+- Run inside a repository obtained with `git clone`. If you obtained an archive, run `git init && git add -A && git commit -m snapshot` first.
+- Do not modify tracked files during a run (`git status --porcelain --untracked-files=no` must be empty).
+- The result folder `experiments/results/` is outside git (`.gitignore`). Do not commit results.
+- Some steps check that **the run records of an earlier step come from a commit in the same git history** (for
+  example, when step 5-4 reads the manifest of step P-3). Running the steps in order in the same clone satisfies this.
 
-### 1.3 결정성
+### 1.3 Determinism
 
-- 시뮬레이터의 난수는 용도(트래픽 도착, 백오프, DSr, TXOP 길이 등)와 STA마다 분리된 스트림에서 뽑는다. 같은 seed와 설정은
-  같은 결과를 낸다. 결과는 **워커 수와 무관**하다(각 실행이 독립된 작업이다).
-- **PyPy와 CPython의 결과는 바이트 단위로 같다.** 각 러너에는 일부 작업을 CPython으로 다시 돌려 대조하는
-  `cpython-crosscheck` 묶음과 `crosscheck` 하위 명령이 있다(7절의 각 단계 참조).
-- 학습과 후속 평가에 쓰는 `--tick-accel`(트래픽 일정 예약, 안정 수신 건너뛰기, MAC 사건 사이 시간 건너뛰기)은 결과를 바꾸지 않고
-  약 2.3–3배 빠르다. 단계 6-8부터 6-11까지 이 옵션을 켰고, 켬과 끔의 DQN 학습 결과가 바이트 단위로 같음을 확인했다.
-- DQN 학습은 numpy와 BLAS의 부동소수 연산 순서에 의존한다. 위의 고정 환경(같은 numpy, BLAS 단일 스레드)에서는 서로 다른 기계에서도
-  `final.npz`, 체크포인트, `transitions.csv`가 바이트 단위로 같았다. **DQN 실행 하나는 시작한 환경에서 끝까지** 돌린다
-  (`--resume`으로 다른 환경에서 이어 돌리지 않는다).
-- 시뮬레이터의 기본 동작은 `tests/test_activity.py`의 골든 지문(결과 해시)으로 고정되어 있다. 9절의 시험이 통과하면
-  논문과 같은 시뮬레이터 동작이다.
+- The simulator draws random numbers from separate streams for each purpose (traffic arrival, backoff, DSr, TXOP
+  length and so on) and for each STA. The same seed and configuration give the same result. Results **do not depend
+  on the number of workers** (each run is an independent task).
+- **PyPy and CPython results are byte-identical.** Each runner has a `cpython-crosscheck` subset that reruns some
+  tasks with CPython, and a `crosscheck` subcommand that compares them (see each step in Section 7).
+- The `--tick-accel` option used for training and the follow-up evaluations (traffic schedule reservation, skipping
+  stable receptions, skipping time between MAC events) does not change the results and is about 2.3–3 times faster.
+  It was enabled for steps 6-8 to 6-11, and DQN training results were confirmed to be byte-identical with and without it.
+- DQN training depends on the order of floating-point operations in numpy and BLAS. In the fixed environment above
+  (same numpy, single-threaded BLAS), `final.npz`, the checkpoints and `transitions.csv` were byte-identical across
+  different machines. **Run each DQN training from start to end in the environment where it started** (do not
+  continue it with `--resume` in a different environment).
+- The default behavior of the simulator is pinned by the golden fingerprints (result hashes) in
+  `tests/test_activity.py`. If the tests in Section 10 pass, the simulator behaves as it did for the paper.
 
-### 1.4 공통 실행 패턴
+### 1.4 Common execution pattern
 
-대부분의 러너는 같은 흐름을 따른다.
+Most runners follow the same flow.
 
-1. `plan` — 실행 계획 `plan.json`을 만든다(설계, 작업 목록, git 커밋, 소스 SHA). 일부는 `experiments/plans/`의 커밋된 계획과 바이트 대조한다.
-2. `run --subset gate` — **관문 작업**을 먼저 돌린다. 관문은 앞 단계와 같은 설정의 작업 몇 개다.
-3. `rerun_chain.py check` — 새 결과와 앞 단계 결과의 **시뮬레이터 타이밍 설정이 같은지** 확인한다.
-4. `compat` — 관문 작업의 결과가 **앞 단계의 기록과 바이트 단위로 같은지** 확인한다. 다르면 다음으로 넘어가지 않는다.
-5. `run` (본 실행) → `summarize`(요약 표와 JSON) → `audit`(요약을 원기록에서 다시 계산해 대조).
-6. `rerun_chain.py stamp` — 결과 폴더에 `simulator_timing.json`(어떤 타이밍 설정으로 돌았는지)을 남긴다.
+1. `plan`: write the run plan `plan.json` (design, task list, git commit, source SHA). Some runners compare it byte
+   for byte with a committed plan under `experiments/plans/`.
+2. `run --subset gate`: run the **gate tasks** first. Gate tasks are a few tasks with the same configuration as an earlier step.
+3. `rerun_chain.py check`: confirm that the **simulator timing configuration** of the new results equals that of the earlier step.
+4. `compat`: confirm that the gate results are **byte-identical to the records of the earlier step**. Do not continue if they differ.
+5. `run` (main run), then `summarize` (summary tables and JSON), then `audit` (recompute the summary from the raw records and compare).
+6. `rerun_chain.py stamp`: write `simulator_timing.json` (the timing configuration used) into the result folder.
 
-`run`은 중단 후 같은 명령으로 다시 실행하면 끝난 작업을 건너뛴다(러너에 따라 `--resume` 또는 자동).
+If `run` is interrupted, running the same command again skips finished tasks (with `--resume` or automatically,
+depending on the runner).
 
-**CPython 교차 확인.** 요약 단계의 `--crosscheck`에는 둘 중 하나를 준다.
+**CPython cross-check.** Give the `--crosscheck` option of the summary stage one of the following.
 
-- (가) 그 러너의 `cpython-crosscheck` 묶음을 `python3`로 돌린 뒤 `crosscheck`로 대조한 보고(PASS).
-- (나) 대표 교차 확인 보고를 근거로 생략을 기록한 파일:
-  `python3 experiments/rerun_chain.py skip-crosscheck --plan <그 러너의 plan.json> --representative <대표 보고> --reason "<이유>" --out <파일>`.
-  논문 결과는 정적 실행의 대표로 단계 4-4의 교차 확인(5회), 전환 시나리오 실행의 대표로 단계 5-1의 교차 확인(3회),
-  RL 평가의 대표로 단계 6-3의 교차 확인을 실제로 수행하고, 나머지 단계는 (나)로 기록했다.
+- (a) A report (PASS) from running the runner's `cpython-crosscheck` subset with `python3` and comparing it with `crosscheck`.
+- (b) A file that records the omission, based on a representative cross-check report:
+  `python3 experiments/rerun_chain.py skip-crosscheck --plan <plan.json of the runner> --representative <representative report> --reason "<reason>" --out <file>`.
+  For the paper results, the cross-check of step 4-4 (5 runs) was actually performed as the representative for static
+  runs, that of step 5-1 (3 runs) for switching-scenario runs, and that of step 6-3 for RL evaluation. The other steps
+  were recorded with (b).
 
----
-
-## 2. seed 세트
-
-논문 표 II와 같다.
-
-| 세트 | seed | 용도 | 코드 위치 |
-|---|---|---|---|
-| 선택 세트 | 1–3 | 정적 후보 선별, 메뉴 항목 선별, 시나리오 상한의 구간별 최선 설정 선택 | `experiments/cwds_screen.py` `SEEDS`, 각 러너의 선택(selection) 묶음 |
-| 재측정 세트 | 4–8 | 정적 기본값 평가의 독립 재측정(표 VII) | `experiments/density_seed48.py` `SEEDS`, `experiments/cwds_followup.py` `SEEDS_C` |
-| 평가 세트 | 19–23 | 시나리오 상한과 제어기 평가 | `experiments/eval_menu_rl_s3.py` `EVAL_SEEDS` |
-| 검증 세트 | 24–28 | RL 학습 중 검증(체크포인트 선택 없음, 곡선 기록용) | `experiments/rl_capture_followup.py` `VALIDATION_SEEDS` |
-| 추가 세트 A | 40–49 | 후속 분석(진입 기전, 선택 정책, 재학습 평가) | `rl_capture_followup.py` `NEW_SEEDS` |
-| 추가 세트 B | 50–59 | 개수 기반 규칙의 사전 고정 평가(표 XV) | `rl_capture_followup.py` `RULE_SEEDS` |
-| 학습 seed | 1–10 | RL 정책 10개(3GPP 학습은 1–3) | `rl_capture_followup.py` `RETRAIN_SEEDS` |
-
-- RL 학습 에피소드의 시뮬레이션 seed는 1,000,000부터 시작하며(`pedca_sim/agent/menu_train.py` `S3T_SIM_SEED_BASE`) 위 세트와 겹치지 않는다.
-- 평가와 검증 seed 19–28은 학습에 쓰지 못하도록 막혀 있다(`experiments/menu_rl_constants.py` `FORBIDDEN_SEEDS`).
-- 논문에 나오지 않는 보조 단계 5-4는 평가 seed 9–13, 단계 P-5는 14–18을 쓴다.
+The `--reason` value is free text of at least 10 characters stored in the skip record. The commands below keep the
+Korean text used for the published results; it states that the CPython cross-check was performed with the
+representative run of the named step. Any equivalent English text is accepted.
 
 ---
 
-## 3. 이름 대응표(논문 이름과 코드 이름)
+## 2. Seed sets
 
-### 3.1 설정 이름
+These are the seed rows of Table 1 of the paper.
 
-코드 라벨 형식은 `a{P-EDCA AIFSN}_cw{CWmin}-{CWmax}_ds{CWds}_p{PSRC 문턱}_q{QSRC 문턱}`이다.
-메뉴 항목 이름(M1 등)은 `pedca_sim/agent/menu.py`의 정의를 따른다.
-
-| 논문 | 메뉴 이름 | 코드 라벨 | 뜻 |
+| Set | Seeds | Use | Code location |
 |---|---|---|---|
-| A0 | M4 | `a2_cw7-7_ds0_p1_q2` | 표준 초안 기본값(정책 P0) |
+| Selection set | 1–3 | Best items per STA composition, interval-oracle (P2) and rule items, best fixed policy (P1*), menu screening, RL observation constants | `experiments/cwds_screen.py` `SEEDS`, the selection subset of each runner |
+| Re-measurement set | 4–8 | Re-measurement of selection-set candidates without re-selection (Table 3, Section 4.2) | `experiments/density_seed48.py` `SEEDS`, `experiments/cwds_followup.py` `SEEDS_C` |
+| Evaluation set | 19–23 | Switching runs with the menu (K = 13), all policies on the same seeds (Tables 4 and 6) | `experiments/eval_menu_rl_s3.py` `EVAL_SEEDS` |
+| Validation set | 24–28 | Validation curve during RL training (every 5 rounds); post hoc checkpoint selection (Section 6.6) | `experiments/rl_capture_followup.py` `VALIDATION_SEEDS` |
+| Follow-up diagnostic evaluation set 1 | 40–49 | Pre-specified fixed schedules (Table 7) and retraining, post hoc validation-based selection (Section 6.6) | `rl_capture_followup.py` `NEW_SEEDS` |
+| Follow-up diagnostic evaluation set 2 | 50–59 | Pre-specified evaluation of the STA-count-based rule (Table 8) | `rl_capture_followup.py` `RULE_SEEDS` |
+| Training seed set | 1–10 | Ten RL policies per algorithm (1–3 for the additional 3GPP training, Section 9) | `rl_capture_followup.py` `RETRAIN_SEEDS` |
+
+- The simulation seeds of RL training episodes start at 1,000,000 (`pedca_sim/agent/menu_train.py` `S3T_SIM_SEED_BASE`) and do not overlap the sets above.
+- The evaluation and validation seeds 19–28 are blocked from training (`experiments/menu_rl_constants.py` `FORBIDDEN_SEEDS`).
+- The auxiliary step 5-4, which the paper does not report, uses evaluation seeds 9–13; step P-5 uses 14–18.
+
+---
+
+## 3. Names in the paper and in the code
+
+### 3.1 Configuration names
+
+Code labels have the form `a{P-EDCA AIFSN}_cw{CWmin}-{CWmax}_ds{CWds}_p{PSRC threshold}_q{QSRC threshold}`.
+Menu item names (M1 and so on) follow the definitions in `pedca_sim/agent/menu.py`.
+
+| Paper | Menu name | Code label | Meaning |
+|---|---|---|---|
+| A0 | M4 | `a2_cw7-7_ds0_p1_q2` | Draft default (policy P0) |
 | A1 | M8 | `a2_cw7-7_ds0_p4_q1` | |
 | A2 | M6 | `a2_cw3-7_ds0_p4_q1` | |
 | A3 | M3 | `a2_cw1-3_ds0_p4_q1` | |
 | A4 | M7 | `a2_cw1-3_ds0_p4_q2` | |
 | A5 | M1 | `a2_cw7-7_ds2_p4_q1` | |
-| OFF | OFF | `nopedca_be3` | P-EDCA 끔, BE AIFSN 3 |
-| (항목)+BE5 | 접미사 `-be5` (예: `M6-be5`) | | 같은 항목에 BE AIFSN 5 |
-| QSRC만 | | `a2_cw7-7_ds0_p1_q1` | 표 VII 전용 후보 |
-| PSRC만 | | `a2_cw7-7_ds0_p4_q2` | 표 VII 전용 후보 |
-| AIFSN 1 후보 | | `a1_cw3-7_ds0_p4_q1` | 표 VII 전용 후보 |
+| OFF | OFF | `nopedca_be3` | P-EDCA disabled, BE AIFSN 3 |
+| (item)+BE5 | suffix `-be5` (e.g., `M6-be5`) | | The same item with BE AIFSN 5 (e.g., A2+BE5) |
+| QSRC only | | `a2_cw7-7_ds0_p1_q1` | Default-evaluation candidate only (Tables 2 and 3) |
+| PSRC only | | `a2_cw7-7_ds0_p4_q2` | Default-evaluation candidate only (Tables 2 and 3) |
+| AIFSN 1 candidate | | `a1_cw3-7_ds0_p4_q1` | Default-evaluation candidate only (Tables 2 and 3) |
+| AGILE HIGH, AGILE LOW | | policies `AGILE-HIGH`, `AGILE-LOW` | Off-menu baselines of Section 6.4 (`experiments/s3_menu_v2.py` `AGILE_POLICIES`; modes `AgileMode` in `pedca_sim/config.py`) |
 
-### 3.2 시나리오, 정책, 메뉴
+The A2 family is `M6` and `M6-be5`; the A3 family is `M3` and `M3-be5` (Section 6.6).
 
-| 논문 | 코드 |
+### 3.2 Scenarios, intervals, policies and menus
+
+| Paper | Code |
 |---|---|
-| S_VO (VO4-BE12 → VO12-BE12 → VO4-BE12) | `S3a` (`pedca_sim/harness/spec.py` `S3A_DEFAULT_PHASES`) |
-| S_BE (VO12-BE12 → VO12-BE0 → VO12-BE12) | `S3b` (`S3B_DEFAULT_PHASES`) |
-| 지연 기준 선택 | 판(variant) `original` |
-| BE 보호 선택 | 판 `beguard` |
-| 메뉴 K = 13 (OFF 포함) | `MENU_V3_BE_OFF`, 학습 인자 `--menu v3-be-off` |
-| 메뉴 K = 12 (OFF 없음) | `MENU_V3_BE` |
-| P1* (고정 최선) | `P1star` |
-| P2 (구간별 최선) | 구간마다 선택 세트의 최선 항목을 쓰는 일정(요약 파일의 `P2`) |
+| SVO (VO4-BE12 → VO12-BE12 → VO4-BE12) | `S3a` (`pedca_sim/harness/spec.py` `S3A_DEFAULT_PHASES`) |
+| SBE (VO12-BE12 → VO12-BE0 → VO12-BE12) | `S3b` (`S3B_DEFAULT_PHASES`) |
+| SVO intervals: first low-density, density-increase, last low-density | `p1-vo4-be12`, `p2-vo12-be12`, `p3-vo4-be12` |
+| SBE intervals 1, 2, 3 | `p1-vo12-be12`, `p2-vo12-be0`, `p3-vo12-be12` |
+| Whole scenario (1–18 s, used for BE successful bytes) | row `whole` (or `[1 s, 끝)`) in the summaries |
+| STA composition VO4-BE12 | `vo4_be12` (likewise `vo12_be12`, `vo12_be0`) |
+| Static condition, e.g., VO12-BE12-16kB under spread arrival | `16000B-vo12_be12-spread` (160 B: `160B-vo4_be12-native`) |
+| Default-evaluation condition, e.g., VO4-BE12-16kB | cell folder `n16_vo4_msdu16000` (STAs, VO STAs, MSDU bytes) |
+| Selection by VO delay alone | variant `original` |
+| BE-protected selection | variant `beguard` |
+| Menu K = 13 (with OFF) | `MENU_V3_BE_OFF`, training argument `--menu v3-be-off` |
+| Menu K = 12 (without OFF) | `MENU_V3_BE` |
+| P0 (default) | `P0` |
+| P1* (best fixed) | `P1star` |
+| P2 (interval oracle) | the schedule that uses the best selection-set item of each interval (`P2` in the summaries) |
+| P2 delayed by 0.5 s or 1 s | `lag_us` 500000 or 1000000 in `lag_capture.csv` (step 6-4) |
+| Rule (Section 6.1) | rule baseline of step 6-5 (rows `rule` in `rule_capture.csv`); `rule-M6` in step 6-11 |
+| Density-increase-aware rule (Section 6.7) | `rule-M1` (step 6-11) |
+| Fixed schedules of Table 7: A2 delay 0 (= P2), A2 delay 0.5 s, A5 delay 0, A5 delay 0.5 s | `M6-d0`, `M6-d500`, `M1-d0`, `M1-d500` (also `M6-d1000`, `M1-d1000` for a 1 s delay) |
+| TabularQ, DQN | `tabq` or `TabQ`, `dqn` or `DQN`; single policies `TabQ-s<n>`, `DQN-s<n>` (training seed n) |
 
-평가 러너의 인자 `--k15`와 `--k14`는 이름이 옛 메뉴 크기에서 왔지만 지금은 역할 이름이다.
-`--k15` = **OFF를 포함한 13항목 상한 결과(단계 5-3 폴더)**, `--k14` = **12항목 상한 결과(단계 5-1 폴더)**.
+The evaluation runner arguments `--k15` and `--k14` take their names from earlier menu sizes but are now role names:
+`--k15` = **the 13-item headroom results with OFF (step 5-3 folder)**, `--k14` = **the 12-item headroom results (step 5-1 folder)**.
 
 ---
 
-## 4. 결과 폴더 구조와 공통 변수
+## 4. Result folders and shared variables
 
-그림 스크립트(8절)는 결과 폴더 이름을 고정해서 읽으므로 **아래 이름을 그대로** 쓴다. 7절의 명령은 이 변수를 전제로 한다
-(bash 또는 zsh).
+The figure script (Section 8) reads fixed result folder names, so **use the names below as they are**. The commands
+of Sections 7 and 9 assume these variables (bash or zsh).
 
 ```bash
 export R=experiments/results/std16
-export D=20261123        # 본 실행 폴더 접미사
-export D2=20261126       # 후속 분석 폴더 접미사
-export W=8               # 동시 워커 수(코어 수에 맞춘다, 결과와 무관)
-export PY=pypy3          # 시뮬레이션 워커
-export CPY=python3       # 계획, 요약, 감사, DQN 학습자(numpy 필요한 단계)
+export D=20261123        # suffix of the main-run folders
+export D2=20261126       # suffix of the follow-up folders
+export W=8               # concurrent workers (match the core count; results do not depend on it)
+export PY=pypy3          # simulation workers
+export CPY=python3       # plan, summarize, audit, DQN learner (steps that need numpy)
 
-# 앞 단계(입력과 교정)
+# preliminary steps (inputs and calibration)
 export P1=$R/P-1_oracle_grid_$D        P2=$R/P-2_oracle_grid_density_$D
 export P3=$R/P-3_density_seed48_$D     P4=$R/P-4_burst_spread_$D
 export P5=$R/P-5_s3_spread_$D          P6=$R/P-6_main_1144_$D
 export P7=$R/P-7_validation_0932_$D
-# 4장 정적 평가
+# Section 4: static evaluation
 export R41=$R/4-1_default_inefficiency_$D  R42=$R/4-2_off_arrival_confirm_$D
 export R43=$R/4-3_cwds_be_nopedca_$D       R44=$R/4-4_cwds_screen_$D
 export R45=$R/4-5_cwds_followup_$D         GC=$R/4-5_group_completion_$D
 export R46=$R/4-6_cwds_be5_$D
-# 5장 상한
+# Section 5: headroom
 export R51=$R/5-1_s3_menu_v2_$D  R52=$R/5-2_beguard_$D  R53=$R/5-3_s3_menu_v2_off_$D
 export S54=$R/5-4_s3_stage1_$D
-# 6장 제어기
+# Section 6: controllers
 export C0=$R/6-0_v3_constants_$D  C=$R/6-2_main_rl_$D
 export E=$R/6-3_rl_eval_s3_$D     L=$R/6-4_rl_lag_$D   RR=$R/6-5_rl_rule_$D
 export S2=$R/6-7_s2_rl_$D
 export M=$R/6-8_capture_mech_$D2  S=$R/6-8_capture_sel_$D2  C69=$R/6-9_dqn_nohuber_$D2
 export P610=$R/6-10_retrain_eval_$D2  U=$R/6-11_rule_m1_$D2  OF=$R/offline_dqn_loss_fit_$D2
-# 6.9절 3GPP, 두 BSS
+# not reported in the paper (Section 9 of this guide): 3GPP traffic, two BSSs
 export T=$R/7-1_s3_tr38838_$D        F72=$R/7-2_rl_eval_s3_tr_$D
 export TJ=$R/7-3_s3_tr38838_jitter_$D  TR=$R/7-4_s3_tr38838_r20_$D
 export C75=$R/7-5_main_tr_rl_$D      RT=$R/7-6_rl_eval_s3_trt_$D
 export O=$R/8-1_obss_static_$D
-# 자주 쓰는 입력
-export EF=$P4/summary.json            # 단계 P-4 요약
-export S3SEL=$S54/msdu160/selection   # 단계 5-4의 160 B 선택 기록
+# frequently used inputs
+export EF=$P4/summary.json            # summary of step P-4
+export S3SEL=$S54/msdu160/selection   # 160 B selection records of step 5-4
 ```
 
-주요 출력 파일의 위치는 다음과 같다.
+The main output files are located as follows.
 
 ```
 experiments/results/std16/
-  P-6_main_1144_20261123/main_1144_calibrate_psrc_unlimited.csv   3.1절 교정
+  P-6_main_1144_20261123/main_1144_calibrate_psrc_unlimited.csv   Section 3.1 calibration
   4-1_default_inefficiency_20261123/{comparisons.csv, interactions.csv, summary.md, n16_vo4_msdu16000/runs.csv, ...}
   4-2_off_arrival_confirm_20261123/main/summary/{summary.md, summary.json, items.csv}
   4-3_cwds_be_nopedca_20261123/main/summary/...       4-4_cwds_screen_20261123/main/{summary, summary45}/...
@@ -208,7 +238,7 @@ experiments/results/std16/
   5-1_s3_menu_v2_20261123/main/summary/...   5-2_beguard_20261123/main/summary/...
   5-3_s3_menu_v2_off_20261123/main/summary/{summary.md, summary.json, items.csv}
   6-0_v3_constants_20261123/{derivation.md, derivation.json}
-  6-2_main_rl_20261123/main_{tabq,dqn}_s{1..10}/{config.json, final.json|final.npz, 라운드별 저장본 폴더, validation.csv, curve.csv, ...}
+  6-2_main_rl_20261123/main_{tabq,dqn}_s{1..10}/{config.json, final.json|final.npz, per-round checkpoint folder, validation.csv, curve.csv, ...}
   6-3_rl_eval_s3_20261123/summary/{summary.md, summary.json, capture.csv, rl_items.csv}
   6-4_rl_lag_20261123/summary/lag_capture.csv         6-5_rl_rule_20261123/summary/rule_capture.csv
   6-8_capture_mech_20261126/summary/summary.md        6-8_capture_sel_20261126/summary/summary.md
@@ -216,182 +246,217 @@ experiments/results/std16/
   offline_dqn_loss_fit_20261126/{summary.md, per_policy.csv}
   7-2_rl_eval_s3_tr_20261123/summary/generalization.{md,json,csv}
   7-6_rl_eval_s3_trt_20261123/summary/generalization.json
-  _figures/   그림(8절)
+  _figures/   figures (Section 8)
 ```
+
+The summary files that the runners write (`summary.md`, and the text inside some JSON files) are in Korean. This
+guide locates their parts by section number (for example "section 2 of `summary.md`") or, where the headings are not
+numbered, by the first words of the heading as they appear in the file (for example `## C —`). The column headers of
+the CSV files and the JSON field names are in English.
 
 ---
 
-## 5. 계산 비용
+## 5. Computational cost
 
-원 실행에서 측정한 벽시계 시간이다(괄호는 워커 수). 측정 기계가 단계마다 달랐으므로 규모만 참고한다. 워커 수를 늘리면 거의 비례해
-줄어든다. "(추정)"은 실행 수와 비슷한 단계의 처리량으로 어림한 값이다.
+Wall-clock times measured in the original runs (number of workers in parentheses). The measuring machine differed
+between steps, so use the values only as an order of magnitude. More workers reduce the time almost proportionally.
+"(est.)" marks values estimated from the number of runs and the throughput of similar steps.
 
-| 단계 | 실행 수 | 벽시계(워커 수) | 논문 필요 |
+| Step | Runs | Wall clock (workers) | Paper item |
 |---|---:|---|---|
-| P-6 교정 | 72 | 약 2분 | 3.1절 |
-| P-7 0932 대조 | 60 | 약 5분 | 보조 |
-| P-1 정적 격자 | 864 | 18분 (PyPy 5) | 입력 |
-| P-2 밀도 격자 | VO 수 4개 격자 + 교차 확인 | 약 34분 (6) | 입력 |
-| P-3 독립 seed | 375 | 약 13분 | 4-1의 재현 대조 |
-| 4-1 기본값 재평가 | 720 | 21분 (6) | 표 VII |
-| P-4 묶음과 펼침 | 153 | 약 25분 (추정) | 입력 |
-| 5-4 S3 1단계 | 600 | 1.5–2시간 (추정, PyPy) | 입력(4-4 관문) |
-| P-5 펼침 S3 | 선택 + 평가 | 약 12분 (추정, 8 이하) | 입력(5-1 관문) |
-| 4-4 CWds 선별 | 524 | 53분 (11) | 표 VI, 그림 3, 4.3절 |
-| 4-5 CWds 후속 | 124 | 15분 | 4.2절 |
-| 4-5b 묶음 완료 | 재계산 | 1분 | 4.2절 |
-| 4-6 BE AIFSN 5 | 164 | 18분 | 4.2절, 그림 3 |
-| 4-3 OFF의 BE AIFSN | 55 | 7분 | 표 IX |
-| 4-2 투입 방식 | 40 | 5분 (11) | 표 VIII |
-| 5-1 상한 K = 12 | 460 | 1.3–1.6시간 (추정) | 5장 |
-| 5-2 BE 보호 판 | 16 | 수 분 | 5장 |
-| 5-3 상한 K = 13 | 28 | 수 분 | 표 X |
-| 6-0 관측 상수 | 재계산 | 1분 미만 | 표 XI |
-| 6-2 RL 학습 | 20 (TabQ 10, DQN 10) | DQN 1회 77–92분 (PyPy 워커 10), TabQ 1회 약 1.3시간 (추정) | 6장 전체 |
-| 6-3 RL 평가 | 202 | 1,459초 (10) | 표 XII, 그림 4–6 |
-| 6-4 지연 오라클 | 20 | 130초 | 표 XII |
-| 6-5 규칙 기준선 | 20 | 155초 | 표 XII, 그림 4–6 |
-| 7-1 3GPP 상한 | 273 | 35–50분 (추정) | 6.9절 |
-| 7-3 3GPP 지터 | 117 | 35분 (4) | 보조 |
-| 7-4 3GPP 20 Mb/s | 약 275 | 50–60분 (추정) | 보조 |
-| 7-2 3GPP 평가 | 244 | 약 30분 (추정, 규칙 부분 246초) | 6.9절, 그림 7 |
-| 7-5 3GPP 학습 | 6 | DQN 1회 약 2시간, TabQ 1회 약 1.75시간 | 6.9절, 그림 7 |
-| 7-6 3GPP 학습 정책 평가 | 64 | 375초 | 그림 7 |
-| 8-1 두 BSS | 159 | 약 1시간 45분 (10) | 보조 |
-| 6-7 옛 S2 RL | 학습 2 + 평가 | 평가 197분 (8), 오라클 2.3분 | 보조 |
-| 6-8 진입 기전 | 120 | 약 4분 | 표 XIII |
-| 6-8 선택 정책 | 602 | 약 65분 | 표 XIV |
-| 오프라인 DQN 손실 적합 | 시뮬레이션 없음 | 235초 (CPython) | 6.7절 |
-| 6-9 DQN 재학습 | 10 | 1회 20–53분 (`--tick-accel`) | 표 XIV |
-| 6-10 재학습 평가 | 202 | 약 8분 | 표 XIV, 6.6절 |
-| 6-11 개수 기반 규칙 | 66 | 약 4분 | 표 XV |
+| P-6 calibration | 72 | about 2 min | Section 3.1 |
+| P-7 0932 configuration check | 60 | about 5 min | Not reported (Section 9) |
+| P-1 static grid | 864 | 18 min (PyPy 5) | Input |
+| P-2 density grid | grids for four VO counts + cross-check | about 34 min (6) | Input |
+| P-3 independent seeds | 375 | about 13 min | Reproduction check of 4-1 |
+| 4-1 default re-evaluation | 720 | 21 min (6) | Table 3 |
+| P-4 burst and spread arrival | 153 | about 25 min (est.) | Input |
+| 5-4 S3 stage 1 | 600 | 1.5–2 h (est., PyPy) | Input (gate of 4-4) |
+| P-5 spread-arrival S3 | selection + evaluation | about 12 min (est., 8 or fewer) | Input (gate of 5-1) |
+| 4-4 CWds screening | 524 | 53 min (11) | Table 2, Fig. 3, Sections 4.2 and 4.3 |
+| 4-5 CWds follow-up | 124 | 15 min | Section 4.2 |
+| 4-5b frame completion | recomputation | 1 min | Not reported (Section 9) |
+| 4-6 BE AIFSN 5 | 164 | 18 min | Section 4.2, Fig. 3 |
+| 4-3 BE AIFSN with P-EDCA disabled | 55 | 7 min | Section 4.2, Fig. 3 |
+| 4-2 arrival pattern | 40 | 5 min (11) | Section 4.1 |
+| 5-1 headroom, K = 12 | 460 | 1.3–1.6 h (est.) | Section 5.3 |
+| 5-2 BE-protected variant | 16 | a few minutes | Sections 5.1 and 5.3 |
+| 5-3 headroom, K = 13 | 28 | a few minutes | Table 4 |
+| 6-0 observation constants | recomputation | under 1 min | Table 5 |
+| 6-2 RL training | 20 (TabQ 10, DQN 10) | DQN 77–92 min each (10 PyPy workers), TabQ about 1.3 h each (est.) | Tables 5 to 8, Sections 6.5 and 6.6 |
+| 6-3 RL evaluation | 202 | 1,459 s (10) | Table 6, Sections 6.3 and 6.4 |
+| 6-4 delayed oracle | 20 | 130 s | Section 6.3 |
+| 6-5 rule baseline | 20 | 155 s | Table 6, Section 6.3 |
+| 7-1 3GPP headroom | 273 | 35–50 min (est.) | Not reported (Section 9) |
+| 7-3 3GPP jitter | 117 | 35 min (4) | Not reported (Section 9) |
+| 7-4 3GPP 20 Mb/s | about 275 | 50–60 min (est.) | Not reported (Section 9) |
+| 7-2 3GPP evaluation | 244 | about 30 min (est., 246 s for the rule part) | Not reported (Section 9) |
+| 7-5 3GPP training | 6 | DQN about 2 h each, TabQ about 1.75 h each | Not reported (Section 9) |
+| 7-6 3GPP evaluation of trained policies | 64 | 375 s | Not reported (Section 9) |
+| 8-1 two BSSs | 159 | about 1 h 45 min (10) | Not reported (Section 9) |
+| 6-7 earlier two-phase S2 RL | 2 trainings + evaluation | evaluation 197 min (8), oracle 2.3 min | Not reported (Section 9) |
+| 6-8 entry mechanism | 120 | about 4 min | Table 7 |
+| 6-8 validation-selected policies | 602 | about 65 min | Section 6.6 |
+| Offline DQN loss fit | no simulation | 235 s (CPython) | Section 6.6 |
+| 6-9 DQN retraining | 10 | 20–53 min each (`--tick-accel`) | Section 6.6 |
+| 6-10 retraining evaluation | 202 | about 8 min | Sections 6.5 and 6.6 |
+| 6-11 count-based rule | 66 | about 4 min | Table 8 |
 
-합계는 학습을 뺀 실행이 약 12–16시간, RL 학습(6-2, 7-5, 6-9)이 약 45 작업-시간이다. 학습 실행들은 서로 독립이라
-여러 기계나 프로세스로 나눠 돌릴 수 있다(단, DQN 하나는 한 환경에서 끝까지).
+In total, runs other than training take about 12–16 h, and RL training (6-2, 7-5, 6-9) about 45 job-hours. The
+training runs are independent and can be split across several machines or processes (but each DQN run stays in one
+environment from start to end).
 
 ---
 
-## 6. 논문 항목 대응표(마스터 표)
+## 6. Master mapping of paper items
 
-"수치 읽는 곳"의 경로는 4절 변수 기준이다. 정의 표는 코드 상수를 가리킨다.
+Paths in the "Where to read" columns use the variables of Section 4. Definition rows point to code constants.
 
-### 6.1 표
+### 6.1 Tables
 
-| 논문 항목 | 단계 | 스크립트 | 출력 파일 | 수치 읽는 곳 |
+| Paper item | Step | Script | Output file | Where to read |
 |---|---|---|---|---|
-| 표 I P-EDCA 기본값과 부호화 범위 | 정의 | — | — | `pedca_sim/config.py` `PedcaConfig`(독스트링의 범위, 기본값 `aifsn=2`, `cwmin=cwmax=7`, `cwds=0`, `psrc_threshold=1`, `qsrc_threshold=2`, `ds_duration`, `ds_cts_time`) |
-| 표 II seed 세트 | 정의 | — | — | 2절 표의 코드 상수 |
-| 표 III 시뮬레이션 파라미터 | 정의 | — | — | `pedca_sim/config.py` `TimingConfig`(slot 9, SIFS 16, PIFS 25 µs 등), `PhyConfig`(MCS 7, 80 MHz, 2 SS, GI 0.8, `ppdu_model="uhr_mu"`), `EdcaConfig`(`a_cwmin` 15, `a_cwmax` 1023, 재전송 한도 7, BA 256); `pedca_sim/scenarios.py` `intel_1144_config`와 `_VO_PERIOD_MIN_US`, `_VO_PERIOD_MAX_US`, `_BE_TXOP_SPAN_US`, `_AP_BE_CWMAX` |
-| 표 IV 트래픽 | 정의 | — | — | `experiments/burst_spread_inputs.py` `FRAGMENT_BYTES`, `SPREAD_OFFSETS_US`; `experiments/tr38838_inputs.py` `RATE_BPS`, `FPS`, `SIZE_STD_FRACTION`, `PDB_US`, `PDB_AUX_US`, `PDB_TARGET`, `SPLIT_BYTES`; `pedca_sim/scenarios.py` |
-| 표 V 기본값 평가 18조건 | 정의 + 4-1 | `default_inefficiency.py` | `$R41/plan` 사본 | `experiments/default_inefficiency.py` `CANDIDATES`, `STANDARD_CELLS`; 커밋된 계획 `experiments/plans/default_inefficiency/plan.json` |
-| 표 VI 메뉴 항목 | 정의 (선별 근거 4-4) | `pedca_sim/agent/menu.py` | — | `MENU_V3`, `MENU_V3_BE`, `MENU_V3_BE_OFF`; 선별 근거는 `$R44/main/summary45/summary.md` |
-| 표 VII 기본값과 고정 후보 비교 | 4-1 | `default_inefficiency.py` | `$R41/comparisons.csv`, `$R41/interactions.csv` | 기준이 기본값인 후보 행: `reference_p95_us_mean`(A0 p95), `default_gain_pct`(이득 %), `delta_reference_us_ci95_low/high`(별표), `be_txops_change_pct`(BE TXOP); 문턱 상호작용은 `interactions.csv`의 `p95_interaction_us_mean`, `..._ci95_low/high`, `ci_excludes_zero` |
-| 표 VIII 투입 방식 | 4-2 | `off_arrival_confirm.py` | `$R42/main/summary/summary.md` | 1–3절. 본문의 선택 세트 값(+0.62, −10.41, −0.043, −9.21)은 같은 파일 1절의 기준 열 |
-| 표 IX BE AIFSN(OFF) | 4-3 | `cwds_be_nopedca.py` | `$R43/main/summary/summary.md` | 1–3절 |
-| 표 X 상한 | 5-3 (+5-1, 5-2) | `s3_menu_v2_off.py` | `$R53/main/summary/summary.json`, `summary.md` | `variants.<original/beguard>.k15.comparison`; `summary.md` 6절(관문), 7절(BE 비용), 8절(16000 B 묶음 완료). "OFF를 빼면 미충족"은 `$R51/main/summary/summary.md`, `$R52/main/summary/summary.md` |
-| 표 XI RL 파라미터 | 정의 + 6-0 | `train_menu_rl.py`, `menu_rl_constants.py` | `$C0/derivation.md`, `$C/main_*_s*/config.json` | `pedca_sim/agent/menu_rl.py` `V3_EDGES`, `FEATURE_CENTER_V3`, `FEATURE_SCALE_V3`, `V3_Q_INIT_TABQ`; `train_menu_rl.py --help`의 기본값(`--gamma`, `--eps-*`, `--dqn-*`, `--huber-delta`); 학습 인자는 7.19절 |
-| 표 XII 포착량 | 6-3, 6-4, 6-5 | `rl_capture.py`, `rl_lag_capture.py`, `rl_rule_capture.py` | `$E/summary/{summary.json, summary.md, capture.csv}`, `$L/summary/lag_capture.csv`, `$RR/summary/rule_capture.csv` | `capture.csv`(RL), `rule_capture.csv`(규칙), `lag_capture.csv`(지연 오라클); AGILE LOW 비교와 BE 비용은 `$E/summary/summary.md`의 해당 절 |
-| 표 XIII 진입 기전 | 6-8 기전 | `rl_capture_followup.py` | `$M/summary/summary.md` | 전체 표(이 세트의 상한은 +3.28 ms) |
-| 표 XIV RL 후속 | 6-8 선택, 6-10 | `rl_capture_followup.py` | `$S/summary/summary.md`, `$P610/summary/summary.md` | 각 요약의 주 표 |
-| 표 XV 개수 기반 규칙 | 6-11 | `rl_capture_followup.py` | `$U/summary/summary.md` | 주 표, 6.8절 본문 수치 |
+| Table 1 Simulation setup: parameters, modeling assumptions, traffic, and seed sets | Definition | — | — | Timing, PHY, EDCA: `pedca_sim/config.py` `TimingConfig` (slot 9, SIFS 16, PIFS 25 µs, aRxPHYStartDelay `non_ht_rx_phy_start_delay` 20 µs), `PhyConfig` (MCS 7, 80 MHz, 2 SS, GI 0.8, `ppdu_model="uhr_mu"`; the 720.6 Mb/s rate and the UHR MU start delay come from `pedca_sim/phy.py`), `EdcaConfig` (`a_cwmin` 15, `a_cwmax` 1023, retry limit 7, BA 256). P-EDCA: `PedcaConfig` `ds_duration` (81 µs), `ds_cts_time` (44 µs). Model: `vo_mac_header_bytes` (30 B) in `pedca_sim/config.py`. BE TXOP, AP CWmax, VO interval: `pedca_sim/scenarios.py` `intel_1144_config` and `_VO_PERIOD_MIN_US`, `_VO_PERIOD_MAX_US`, `_BE_TXOP_SPAN_US`, `_AP_BE_CWMAX`. VO split and spread arrival: `experiments/burst_spread_inputs.py` `FRAGMENT_BYTES`, `SPREAD_OFFSETS_US`. Seed rows: the code constants in the table of Section 2 |
+| Table 2 Configuration menu (K = 13) and candidates compared in the default evaluation | Definition (screening in 4-4) | `pedca_sim/agent/menu.py`, `experiments/default_inefficiency.py` | — | Menu: `MENU_V3`, `MENU_V3_BE`, `MENU_V3_BE_OFF`. Candidates of the lower block: `experiments/default_inefficiency.py` `CANDIDATES`. Screening evidence for A5: `$R44/main/summary45/summary.md` |
+| Table 3 Worst VO STA p95 of the default and gains of the fixed candidates over the default in the 18 default-evaluation conditions | 4-1 | `default_inefficiency.py` | `$R41/comparisons.csv`, `$R41/interactions.csv` | Conditions: `experiments/default_inefficiency.py` `STANDARD_CELLS`, committed plan `experiments/plans/default_inefficiency/plan.json`. Rows of `comparisons.csv` whose `reference` is the default `a2_cw7-7_ds0_p1_q2`: `reference_p95_us_mean` (A0 p95), `default_gain_pct` (gain %), `delta_reference_us_ci95_low` and `delta_reference_us_ci95_high` (asterisk when the interval excludes 0). Threshold interaction column: `interactions.csv` `p95_interaction_us_mean`, `p95_interaction_us_ci95_low`, `p95_interaction_us_ci95_high`, `p95_interaction_ci_excludes_zero`. Bold best candidate: `best_label` of panel `a` in `$R/_figures/fig4_best_map.json` |
+| Table 4 Headroom in the switching scenarios | 5-3 (+5-1, 5-2) | `s3_menu_v2_off.py` | `$R53/main/summary/summary.json`, `summary.md`, `items.csv` | `variants.beguard.k15.comparison` in `summary.json`; section 6 of `summary.md` (subsection `### BE 보호 판`, columns K13). P0 values: rows `P0` of `items.csv` (`p95_mean_us`). Rk: `relative_regret_vs_p2_pct` of the `P1star` rows |
+| Table 5 Parameters of the RL controllers | Definition + 6-0 | `train_menu_rl.py`, `menu_rl_constants.py` | `$C0/derivation.md`, `$C/main_*_s*/config.json` | `pedca_sim/agent/menu_rl.py` `V3_EDGES`, `FEATURE_CENTER_V3`, `FEATURE_SCALE_V3`, `V3_Q_INIT_TABQ`; defaults shown by `train_menu_rl.py --help` (`--gamma`, `--eps-*`, `--dqn-*`, `--huber-delta`); training arguments in Section 7.18 |
+| Table 6 Delay, capture rate, and BE successful bytes by policy in SVO | 6-3, 6-5 | `rl_capture.py`, `rl_rule_capture.py` | `$E/summary/{summary.json, summary.md, capture.csv}`, `$RR/summary/{summary.md, rule_capture.csv}` | RL: rows `beguard`, `S3a` of `capture.csv` (`rl_mean_us`, `capture_pct`, `capture_low`, `capture_high`; `p1star_mean_us`, `p2_mean_us`). Rule: `rule_capture.csv` (`rule_mean_us`, `rule_capture_pct` and its interval). P0: P0 column of the section `## RL − P0` of `$E/summary/summary.md`. BE column: row `whole` of the section `## BE 비용` of `$E/summary/summary.md` (P1*, P2 and RL) and of `$RR/summary/summary.md` (rule) |
+| Table 7 Interval delay by low-density item and switching delay | 6-8 mechanism | `rl_capture_followup.py` | `$M/summary/summary.md` | Table under `## 구간별 L 평균` (schedules `M6-d0`, `M6-d500`, `M1-d0`, `M1-d500`, `P1star`, `P0`; BE column on the right). Headroom on this set (+3.28 ms): `## 판정` |
+| Table 8 Interval delay and BE successful bytes of the density-increase-aware rule | 6-11 | `rl_capture_followup.py` | `$U/summary/summary.md` | Table under `### 구간별 L 평균` (`rule-M1`, `rule-M6`, `P1star`, `M6-d0` = P2, `P0`, `M1-d500`); BE column: column `whole` under `### BE 성공 바이트` |
 
-### 6.2 그림
+### 6.2 Figures
 
-| 논문 항목 | 단계 | 스크립트 | 출력 파일 | 데이터 출처 |
+| Paper item | Step | Script | Output file | Data source |
 |---|---|---|---|---|
-| 그림 1 P-EDCA 시간 흐름 | — | 원고 저장소의 개념도(이 저장소 밖) | — | 데이터 없음 |
-| 그림 2 시나리오 | 정의 | `paper_a_figures.py --fig fig_scenarios` | `fig_scenarios.pdf` | 코드만(`spec.py`의 구간 정의, `eval_menu_rl_s3.py`의 `EPISODE_US`, `WARMUP_US`, `DECISION_US`, `OBS_WINDOW_US`, `PHASE_COMPOSITIONS`) |
-| 그림 3 조건별 최선 설정 지도 | 4-1, 4-3, 4-4, 4-6 (5-3 대조) | `--fig fig4_best_map --compact` | `fig4_best_map.pdf` | (a) `$R41/<셀>/runs.csv`; (b) `$R44/main/summary45/items.csv`, `$R46/main/summary/items.csv`, `$R43/main/summary/items.csv`; `$R53/main/summary/summary.json`과 대조. 본문의 +21.0 %, +32.6 %는 `fig4_best_map.json` |
-| 그림 4 포착량 | 6-3, 6-5 | `--fig fig_capture --compact` | `fig_capture.pdf` | `$E/summary/capture.csv`, `$RR/summary/rule_capture.csv` |
-| 그림 5 경계 행동 | 6-3, 6-4, 6-5 | `--fig fig_boundary_actions --compact` | `fig_boundary_actions_1col.pdf` | `$E/tasks/eval-*.json`의 결정 구간별 행동 기록, `$L/tasks`, `$RR/tasks/rule-beguard-*` (부트스트랩 seed 20261125) |
-| 그림 6 VO 지연과 BE | 6-3, 6-5 | `--fig fig_delay_be --compact` | `fig_delay_be.pdf` | `$E/summary/summary.json`, `$RR/summary/summary.json`, `$E/summary/capture.csv` |
-| 그림 7 3GPP PDB | 7-2, 7-6 | `--fig fig_3gpp_pdb --compact` | `fig_3gpp_pdb.pdf` | `$F72/summary/generalization.json`, `$RT/summary/generalization.json` |
+| Fig. 1 Example of channel access with P-EDCA | — | Concept diagram (not in this repository) | — | No data |
+| Fig. 2 Active STAs in SVO and SBE | Definition | `paper_a_figures.py --fig fig_scenarios` | `fig_scenarios.pdf` | Code only (interval definitions in `spec.py`; `EPISODE_US`, `WARMUP_US`, `DECISION_US`, `OBS_WINDOW_US`, `PHASE_COMPOSITIONS` in `eval_menu_rl_s3.py`) |
+| Fig. 3 Best fixed configuration in the nine static conditions | 4-4, 4-6, 4-3 (checked against 5-3) | `--fig fig4_best_map --compact` | `fig4_best_map.pdf` | `$R44/main/summary45/items.csv`, `$R46/main/summary/items.csv`, `$R43/main/summary/items.csv`, checked against `$R53/main/summary/summary.json`. The compact figure draws `b.conditions[].beguard` of `fig4_best_map.json`. Panel `a` of the same JSON (from `$R41/<cell>/runs.csv`) is not drawn but supplies two statements of Section 4.2 (Section 6.3 below) |
 
-### 6.3 본문 수치
+### 6.3 In-text numbers
 
-| 위치 | 수치 | 단계 | 읽는 곳 |
+Numbers of the abstract and the conclusion are listed with the section where they are derived.
+
+| Location | Number | Step | Where to read |
 |---|---|---|---|
-| 3.1절 교정 | P-EDCA p99 8.6–10.0 ms, 17 % 증가, 12대 10.0 → 13대 9.6 ms, EDCA 9.8–11.3 ms | P-6 | `$P6/main_1144_calibrate_psrc_unlimited.csv`의 `vo_pooled_p99_us`를 (`mode`, `num_sta`)별 seed 평균(`mode=ds`가 P-EDCA, `mode=vo`가 EDCA). 7.1절의 한 줄 명령 |
-| 4.1절 | 표 VII 주변 문장 | 4-1 | 표 VII과 같은 파일, `$R41/summary.md` |
-| 4.2절 A5 효과 | C1, C2, BE 비율 0.409 등 | 4-5 | `$R45/main/summary/summary.md` "C" 절 |
-| 4.2절 묶음 완료 | | 4-5b | `$GC/summary.md` 1절 |
-| 4.2절 BE AIFSN 5 | 162회 실행 결과 | 4-6 | `$R46/main/summary/summary.md` |
-| 4.2절 OFF 15.31, A5 18.45, A5+BE5 18.18 ms | | 4-3, 4-4, 4-6 | `$R43/.../summary.md` 1절, `$R44/main/summary45`, `$R46/main/summary` |
-| 4.2절 "A2가 OFF보다 1.65–2.09 ms 낮음" | | 4-3, 4-4 | **확인 필요**(10절) |
-| 4.3절 | 메뉴 선별, QSRC 3의 득실(−0.24, 3.7배) | 4-4, 4-5 | `$R44/main/summary45/summary.md`, `$R45/main/summary/summary.md` |
-| 5.4절 교차 비용 | +91.28, +100.40, +0.86, +3.15 | 5-1, 4-3 | **확인 필요**(10절) |
-| 6.5절 | AGILE LOW 4.48, BE −26.7 % | 6-3 | `$E/summary/summary.md` AGILE 비교와 BE 비용 절 |
-| 6.5절 | 16000 B 묶음 완료 29.85, −5.11 (P1* 28.99) | 6-3, 5-3 | `$E/summary/summary.md` 묶음 완료 절, `$R53/main/summary/summary.md` 8절 |
-| 6.6절 안정성 | DQN 10.2 → 5.9 ms | 6-10 | `$P610/summary/summary.md` |
-| 6.6절 안정성 | TabularQ 20.8 ms, 순위 상관, 상위 3 횟수 | 6-2 | **확인 필요**(10절) |
-| 6.7절 | 오프라인 적합 30.0 % → 0.0 %(B), 12.0 %(C) | 오프라인 적합 | `$OF/summary.md`의 `replay` 일정 행 |
-| 6.7절 | 에피소드 133개, 할인 이득, 전이 112,000개 등 | 6-2 | **확인 필요**(10절) |
-| 6.9절 | 3GPP 상한, RL과 규칙의 PDB 충족 | 7-1, 7-2, 7-6 | `$F72/summary/generalization.md`, `$RT/summary/generalization.json` |
+| Abstract, 1, 4.1, 4.2, 8 | Default not distinguishable from OFF in 12 of 14 mixed conditions; significantly lower than OFF only in VO4-BE12-16kB and VO8-BE8-160B | 4-1 | `$R41/comparisons.csv`, rows with `candidate` `nopedca_be3` and `reference` `a2_cw7-7_ds0_p1_q2`: `delta_reference_us_ci95_low`, `delta_reference_us_ci95_high` (OFF column of Table 3) |
+| Abstract, 1, 4.1, 8 | Two configurations (A2 and A3) reduce the worst VO STA p95 by 7–24% in all 14 mixed conditions; A2 7.0–24.1% | 4-1 | `$R41/comparisons.csv` `default_gain_pct` and the CI of the rows `a2_cw3-7_ds0_p4_q1` (A2) and `a2_cw1-3_ds0_p4_q1` (A3) against the default |
+| Abstract, 6.7, 8 | Count-based rule: 3.20 ms below P1*, capture +84.9 [+73.8, +96.1]% | 6-11 | `$U/summary/summary.md`, `## 주 가설` and `### 짝 차이 (ms)` (row `rule-M1 - P1star`) |
+| 2.1, Table 1 | Defaults and encoding ranges of P-EDCA; 81 µs | Definition | `pedca_sim/config.py` `PedcaConfig` (docstring ranges; defaults `aifsn=2`, `cwmin=cwmax=7`, `cwds=0`, `psrc_threshold=1`, `qsrc_threshold=2`, `ds_duration`, `ds_cts_time`) |
+| 2.2, 6.2 | Preceding 1 s window; ten training seeds | Definition | `OBS_WINDOW_US` (`experiments/eval_menu_rl_s3.py`, `experiments/menu_rl_constants.py`); Section 2 |
+| 3.1 | Calibration: P-EDCA p99 1.8–2.0 times the value reported in [22] | P-6 | `$P6/main_1144_calibrate_psrc_unlimited.csv`: seed mean of `vo_pooled_p99_us` for `mode=ds` per `num_sta`, divided by the P-EDCA p99 reported for one BSS with 160 B frames in reference [22] of the paper (slide 7: 4.67, 4.85, 4.95, 5.13, 5.32, 5.49 ms for 5, 8, 9, 12, 13, 16 STAs). The ratios are 1.80–1.98. Commands: Sections 7.1 and 7.25 |
+| 3.2 | 18 conditions of 5 s; 909 µs spread interval; 96 Mb/s for 12 VO STAs | Definition | `STANDARD_CELLS` and `EPISODE_US` in `experiments/default_inefficiency.py`; `SPREAD_OFFSETS_US`; 12 × 8 Mb/s (Table 1) |
+| 3.3, Fig. 2 | 18 s scenarios, 1 s warm-up, 6 s intervals, 500 ms decisions, up to 24 STAs | Definition | `EPISODE_US`, `WARMUP_US`, `DECISION_US`, `PHASE_COMPOSITIONS` in `experiments/eval_menu_rl_s3.py`; `S3A_DEFAULT_PHASES`, `S3B_DEFAULT_PHASES` |
+| 3.4 | MSDU selection window [1 s, 18 s − 9,090 µs) for 16,000 B static comparisons | Definition | `experiments/burst_spread_measure.py` (cohort `warmup_us <= epoch_us < episode_us - 9090`) |
+| 3.5 | t values 2.776 (five seeds) and 4.303 (three seeds) | Definition | `T95` in `experiments/paper_a_figures.py`; the same values are printed in each summary |
+| 4.1 | Eight candidates, 720 runs | 4-1 | `experiments/default_inefficiency.py` `CANDIDATES`; first lines of `$R41/summary.md` |
+| 4.1 | Threshold interaction significantly negative in seven mixed conditions | 4-1 | `$R41/interactions.csv`: rows with `p95_interaction_ci_excludes_zero` true and negative `p95_interaction_us_mean` among the conditions with BE STAs |
+| 4.1 | Rank reversal in VO12-BE12-16kB: burst 9.54 vs. 8.88 ms, spread 15.65 vs. 24.17 ms (35.2% gain), BE ratio 0.976; OFF faster under both patterns without BE STAs | 4-2 | `$R42/main/summary/summary.md`, section 1 (seed 4–8 columns; rows `16000B-vo12_be12-*` and `16000B-vo12_be0-*`) and section 2 (BE ratio) |
+| 4.2 | A5 improved on A0 in VO12-BE12-16kB and VO12-BE0-16kB (spread); both reproduced on the re-measurement set | 4-4, 4-5 | `$R44/main/summary45/summary.md` (`## 조건별 메뉴 최선`); `$R45/main/summary/summary.md`, section `## C —`, rows C1 and C2 (classification `재현` = reproduced) |
+| 4.2 | In the other seven conditions A5 did not beat the best of A0–A4 | 4-4 | `$R44/main/summary45/summary.md`, `## 조건별 메뉴 최선` |
+| 4.2 | BE AIFSN 5: p95 lower by 14.5–40.6% in five of six mixed conditions, BE bytes 0.74–1.03 times | 4-6 | `$R46/main/summary/summary.md`, section 1 (gain % and BE ratio columns) |
+| 4.2 | VO12-BE12-16kB spread: BE TXOP attempts 50–273 → 0.3–1.0, BE bytes 0.00–0.06 times | 4-6 | `$R46/main/summary/summary.md`, section 1, rows `16000B-vo12_be12-spread` |
+| 4.2 | 0.019 with P-EDCA disabled | 4-3 | `$R43/main/summary/summary.md`, section 2 (BE ratio of OFF+BE5 to OFF+BE3) |
+| 4.2 | In the other five BE conditions BE AIFSN 5 reduced tail delay similarly with and without P-EDCA | 4-3 | `$R43/main/summary/summary.md`, section 3 (interaction Δ_on − Δ_off) |
+| 4.2 | OFF lowest in VO12-BE12-16kB and VO12-BE0-16kB (spread), distinguishable from the second-ranked item | 4-3, 4-4, 4-6 | `$R/_figures/fig4_best_map.json`, `b.conditions[]` of the two conditions (`beguard` and `delay`, `hatched` false) |
+| 4.2 | With 12 BE STAs, OFF, A5 and A0: 15.31, 18.45, 25.71 ms | 4-3, 4-4 | `$R43/main/summary/summary.md` section 1 (OFF+BE3 and M4 columns); `$R44/main/summary45/items.csv` (`a2_cw7-7_ds2_p4_q1`, `mean_us`) |
+| 4.2 | A2 lower than OFF by 1.65–2.09 ms in the other five conditions with BE and BE AIFSN 3 | 4-3, 4-4 | Same-seed differences of `$R44/main/summary45/items.csv` (A2) and `$R43/main/summary/items.csv` (OFF+BE3); command in Section 7.25 |
+| 4.2 | Default evaluation: reduced-CW candidate (A2, A3 or the AIFSN 1 candidate) first in all 14 mixed conditions; the two leading candidates not distinguishable in any of the 18 conditions | 4-1 | `$R/_figures/fig4_best_map.json`, panel `a`, `cells[]`: `best_label` and `hatched` (true in all 18) |
+| 4.3 | 13 items; screening rule (10% delay cut, 90% of BE bytes); A5 qualified | 4-4 | `$R44/main/summary45/summary.md`, `## 규칙` and `## 결과` |
+| 5.1 | BE protection threshold 0.9 | 5-2 | `$R52/main/summary/summary.md`, section 2 (items marked ✗ are excluded) |
+| 5.3 | Only the three intervals of 16,000 B SVO met the criterion (Table 4) | 5-3 | `$R53/main/summary/summary.md`, section 6, subsection `### BE 보호 판`, column K13 |
+| 5.3 | Reselecting without OFF left the density-increase interval below the criterion | 5-2, 5-3 | Same table, column K12 (or `$R52/main/summary/summary.md`, section 5) |
+| 5.3 | A2 best for VO4-BE12-16kB in the BE-protected static selection | 5-3 | `$R53/main/summary/summary.md`, section 2 |
+| 5.3 | Cross costs +91.28 ms (A2 vs. OFF, VO12-BE12-16kB), +0.86 ms (A5 vs. A2, low density), +3.15 ms (A5 vs. OFF, high density) | 5-3 | `$R53/main/summary/summary.json`, `selection.beguard.16000.static_mean_us`; command in Section 7.25 |
+| 5.3 | BE successful bytes lower than P0 by 5.78% (P1*) and 23.14% (P2) | 5-3 | `$R53/main/summary/summary.md`, section 7, BE-protected 16000 B `S3a` row `[1 s, 끝)` |
+| 5.3 | 160 B: Rk below 10% in all six intervals (at most 6.0%) | 5-3 | `$R53/main/summary/items.csv`, `P1star` rows with `variant` `beguard`, `menu` `k15`, `payload` 160: `relative_regret_vs_p2_pct` |
+| 6.1 | Rule threshold 8; rule items A2 and OFF | 6-5 | `experiments/eval_menu_rl_s3.py` `RULE_THRESHOLD`, `RULE_COUNT_KEY`; items read by `plan-rule` (Section 7.20) |
+| 6.2, Table 5 | 0.5 s decisions, 8 s episodes, five evaluation runs per policy, ten training seeds | Definition | `config.json` of each training run; `EVAL_SEEDS` |
+| 6.3 | Density-increase capture −71.1% (DQN), −76.3% (TabularQ) with CIs | 6-3 | `$E/summary/capture.csv`, rows `ALL` of `p2-vo12-be12` (`beguard`) |
+| 6.3 | Delay differences from P0: −3.27 and −3.09 ms (CIs include 0) | 6-3 | `$E/summary/summary.md`, section `## RL − P0`, rows `p2-vo12-be12` |
+| 6.3 | Positive capture for 4 of 10 DQN and 7 of 10 TabularQ policies | 6-3 | `$E/summary/capture.csv`, per-policy rows of `p2-vo12-be12` (`capture_pct` > 0) |
+| 6.3 | P2 delayed by 0.5 s or 1 s: 24.10 ms (+7.97 ms vs. P2) or 51.28 ms; neither RL controller distinguishable from P2 delayed by 0.5 s | 6-4 | `$L/summary/summary.md`, rows `p2-vo12-be12` (0.5 s and 1 s); `$L/summary/lag_capture.csv` (`p2lag_mean_us`, `switch_delay_effect_*`, and `rl_minus_delayed_*` of the `ALL` rows) |
+| 6.3 | Rule: switch to OFF at 6.5 s, capture −132.1%, +4.54 [+0.72, +8.35] ms vs. P1* | 6-5 | `$RR/summary/rule_capture.csv` (`rule_capture_pct`, `rule_minus_p1star_*`); switching instants: section `## S3a 행동 순서` of `$RR/summary/summary.md` |
+| 6.3 | Reaction timing: majority of RL decisions choose OFF first at 7.0 s and re-enable P-EDCA first at 12.5 s; the rule at 6.5 s and 13.0 s | 6-3, 6-4, 6-5 | `$R/_figures/fig_boundary_actions.json`, `key_times_S3a` (`vo4_to_vo12_first_off_majority_s`, `vo12_to_vo4_first_on_majority_s`); the figure itself is not in the paper (Section 8) |
+| 6.3 | Low density: DQN −0.44 [−0.69, −0.19] ms vs. P2 in the first interval and not distinguishable in the last; TabularQ +0.59 and +0.79 ms above P2; rule +63.9% in the last interval | 6-3, 6-5 | `$E/summary/capture.csv` (`diff_p2_mean_us`, `diff_p2_low_us`, `diff_p2_high_us`); `$RR/summary/rule_capture.csv` |
+| 6.4 | P1* 5.8% fewer BE bytes than P0; P2, rule and DQN more than 20% fewer | 6-3, 6-5 | Row `whole` of the section `## BE 비용` of `$E/summary/summary.md` and `$RR/summary/summary.md` |
+| 6.4 | AGILE LOW L 4.48 and 4.52 ms; BE 26.7% (AGILE LOW) and 2.5% (AGILE HIGH) fewer than P0 | 6-3 (from 5-1) | `$E/summary/summary.md`: column `P0 / AGILE-LOW / AGILE-HIGH` of the section `## RL − P0` and the `LOW/HIGH` values of row `whole` in `## BE 비용`. AGILE modes: `AgileMode` (`pedca_sim/config.py`), `AGILE_EXPECTED` (`experiments/cwds_screen.py`) |
+| 6.5 | Validation every five rounds from round 20 to 80 (13 points) | 6-2 | `--validate-every 5`; `$C/main_*_s*/validation.csv` |
+| 6.5 | Median largest change between consecutive validation values: 20.8 ms (TabularQ), 10.2 ms (DQN); about six and three times +3.44 ms | 6-2 | `$C/main_*_s*/validation.csv` (`phase2_worst_p95_us`, scenario `S3a`, seed mean per round); command in Section 7.25. The DQN values also appear in the 6-2 columns of the table under `## 보고만 — 검증 곡선` in `$P610/summary/summary.md` |
+| 6.5 | Spearman correlations +0.88 (TabularQ) and +0.89 (DQN) between round-80 validation delay and final-policy evaluation delay | 6-2, 6-3 | `$C/main_*_s*/validation.csv` (round 80) and `$E/summary/rl_items.csv` (`worst_vo_p95_us`, `S3a`, `p2-vo12-be12`); command in Section 7.25 |
+| 6.6 | Set-1 headroom +3.28 ms; −9.25 [−11.33, −7.18] ms (A5 vs. A2, both 0.5 s late); −0.04 [−0.55, +0.47] ms (A5 late vs. P2) and +9.21 ms (A2 late vs. P2); the two pre-specified limits; 0.75–0.80 ms at low density | 6-8 mechanism | `$M/summary/summary.md`, `## 판정` (h, H1, H2 with its limits, H3) and `## 짝 차이 대 M6-d0` |
+| 6.6 | 133 training episodes from VO4-BE12 to VO12-BE12 (first DQN seed); 4 capable STAs and 4.8 ms at the switch, 12 and 39.5 ms at the next decision | 6-2 | `$C/main_dqn_s1/episodes.csv` (`scenario`) and `transitions.csv` (`composition`, `s2_active_pedca`, `s2_worst_p95_us`); command in Section 7.25 |
+| 6.6 | Rewards of the five BE AIFSN 5 items at steady low density; discounted returns by family at the density increase | 6-2 | One-off analysis without a script (Section 11) |
+| 6.6 | Item held at the density-increase instant: A2 or A3 family in 19 of 50 DQN runs (38%) and 5 of 50 TabularQ runs (one A3, four A3+BE5) | 6-3 | `$E/tasks/eval-*-S3a-*.json`, `result.decisions` entry with `start_us` 6000000; command in Section 7.25. The DQN count also appears in the row `19–23`, `6-2 마지막` of the table under `## 보고만 — 행동` in `$P610/summary/summary.md` |
+| 6.6 | Minimum reward −30.5 | 6-2 | `$C/main_dqn_s*/transitions.csv` (`reward`); command in Section 7.25 |
+| 6.6 | Offline refit: share of low-density states ranking an A2- or A3-family item first, 30.0% → 0.0% | Offline fit | `$OF/summary.md`, `## 탐침 전체(step 3–7)`, rows `replay` `A` and `B`, column `약함 %` (weak = A2 and A3 families) |
+| 6.6 | Retrained DQN: no A2 or A3 family at the increase, sometimes A4 or A1 family; capture CI includes 0; paired change +79.7 [−8.8, +168.2] percentage points | 6-9, 6-10 | `$P610/summary/summary.md`: `## 주 가설`; row `p2-vo12-be12` of the seed 40–49 table (column `짝 차이 포착률 %p`); table under `## 보고만 — 행동` (`0/74/26`: weak, less vulnerable, other = A4 and A1 families) |
+| 6.6 | Post hoc validation-based selection: DQN +125 [+40, +210] percentage points; no positive capture for TabularQ | 6-8 selection | `$S/summary/summary.md`, `### p2-vo12-be12`, rows `dqn` and `tabq` `선택 − 마지막` (selected − last) and `selected` |
+| 6.7 | Set-2 headroom +3.76 ms; −3.20 [−4.14, −2.25] ms vs. P1*, −13.04 [−24.50, −1.58] ms vs. the original rule, +0.57 [+0.13, +1.00] ms vs. P2 | 6-11 | `$U/summary/summary.md`, `## 주 가설`, the list under `## 보고만` and `### 짝 차이 (ms)` |
+| 6.7 | Switch to OFF at 6.5 s on all ten seeds, matching the A5 schedule delayed by 0.5 s | 6-11 | `$U/summary/summary.md`, `### 결정 시각별 행동` and row `rule-M1 - M1-d500` |
+| 6.7 | Low-density delay 0.9–1.1 ms above P2; BE 6.1% (rule) and 6.8% (P1*) fewer than P0 | 6-11 | `$U/summary/summary.md`, row `rule-M1 - M6-d0` of `### 짝 차이 (ms)`; column `whole` of `### BE 성공 바이트` |
 
-논문에 수치가 직접 나오지 않는 단계(입력이나 관문으로만 쓰임): P-1, P-2, P-3(4-1의 재현 대조), P-4, P-5, 5-4, P-7, 7-3, 7-4, 8-1, 6-7.
+The steps P-1, P-2, P-3 (reproduction check of 4-1), P-4, P-5 and 5-4 are inputs or gates only; no number of the paper
+is read from them directly.
 
 ---
 
-## 7. 단계별 실행(의존 순서)
+## 7. Step-by-step execution in dependency order
 
-4절의 변수를 먼저 설정한다. 각 단계는 **입력**, **관문**(넘어가기 전에 확인하는 것), **출력**, **논문 항목**을 적었다.
-각 명령의 모든 플래그는 해당 스크립트의 `--help`와 대조했다.
+Set the variables of Section 4 first. Each step lists its **inputs**, its **gate** (what to check before moving on),
+its **outputs** and the **paper items** it feeds. All flags of every command were checked against the `--help` of
+the script. Steps that produce only results not reported in the paper are in Section 9.
 
-의존 관계 요약:
+Dependency summary (all steps, including those of Section 9):
 
 ```
-P-6, P-7, 6-7                 (독립)
+P-6, P-7, 6-7                 (independent)
 P-1 → P-2
 P-3 → 4-1
 P-4 → P-5
 P-3 → 5-4
 P-4, 5-4 → 4-4 → 4-5 → 4-5b
 4-4, 4-5 → 4-6 → 4-3 → 4-2
-P-5, 5-4 → 5-1 → 5-2 → 5-3 (4-3도 필요)
+P-5, 5-4 → 5-1 → 5-2 → 5-3 (also needs 4-3)
 5-1 → 6-0 → 6-2 → 6-3 → 6-4, 6-5
 5-1, 5-3 → 7-1 → 7-3, 7-4 ; 6-2, 6-3, 6-5, 7-1 → 7-2 ; 6-0 → 7-5 → 7-6
 5-x → 8-1
-6-3, 6-4 → 6-8 기전 → 6-8 선택 ; 6-2 → 오프라인 적합 ; 6-0 → 6-9 → 6-10 ; 6-3, 6-4, 6-5 → 6-11
+6-3, 6-4 → 6-8 mechanism → 6-8 selection ; 6-2 → offline fit ; 6-0 → 6-9 → 6-10 ; 6-3, 6-4, 6-5 → 6-11
 ```
 
-### 7.1 P-6 시뮬레이터 교정(3.1절)
+Steps P-7, 6-7, 7-1 to 7-6 and 8-1 feed no item of the paper; their commands are in Section 9.
 
-- 입력: 없음.
-- 관문: 없음(교정용 독립 실행).
+### 7.1 Step P-6: simulator calibration (Section 3.1)
+
+- Inputs: none.
+- Gate: none (independent calibration runs).
 
 ```bash
 mkdir -p $P6
 $PY experiments/main_1144.py --mode calibrate --sim-time-s 5 --seeds 1,2,3 --jobs $W --out $P6/main_1144_calibrate.csv
 $PY experiments/main_1144.py --mode calibrate --sim-time-s 5 --seeds 1,2,3 --jobs $W --psrc-unlimited \
     --out $P6/main_1144_calibrate_psrc_unlimited.csv
-# 논문 3.1절 수치(ms): mode=ds는 P-EDCA, mode=vo는 EDCA
+# calibration values of Section 3.1 (ms): mode=ds is P-EDCA, mode=vo is EDCA
 $CPY -c "import csv,collections as c; d=c.defaultdict(list)
 for r in csv.DictReader(open('$P6/main_1144_calibrate_psrc_unlimited.csv')): d[(r['mode'],int(r['num_sta']))].append(float(r['vo_pooled_p99_us']))
 print({k: round(sum(v)/len(v)/1000, 2) for k, v in sorted(d.items())})"
 ```
 
-- 출력: 두 CSV. 논문은 PSRC 상한 없음 파일만 쓴다.
-- 논문 항목: 3.1절 "시뮬레이터 교정" 문단.
+- Outputs: two CSV files. The paper uses only the file without a PSRC limit.
+- Paper item: the calibration paragraph of Section 3.1. The ratio to the reported values (1.8–2.0) is computed in Section 7.25.
+  The values printed by the one-line command above are listed in Section 9.10.
 
-### 7.2 P-7 TGbn 0932 설정 대조(보조)
-
-```bash
-mkdir -p $P7
-$PY experiments/validation_0932.py --scenario both --sim-time-s 10 --seeds 1,2,3 --jobs $W --out $P7/validation_0932.csv
-```
-
-- 출력: `validation_0932.csv`. 논문에 수치 인용 없음.
-
-### 7.3 P-1 정적 격자(입력)
+### 7.2 Step P-1: static grid (input)
 
 ```bash
 $PY experiments/oracle_grid.py --coarse --workers $W --out $P1
 $CPY experiments/rerun_chain.py stamp --step P-1 --output $P1
 ```
 
-- 출력: 격자 실행 기록. 메뉴 후보를 뿌리부터 다시 고를 때의 근원 자료다.
+- Outputs: grid run records. They are the source data for re-selecting the menu candidates from scratch (the
+  preliminary selection-set runs mentioned in Section 4.3).
 
-### 7.4 P-2 밀도 격자(입력)
+### 7.3 Step P-2: density grid (input)
 
 ```bash
 for v in 4 8 12 16; do
@@ -405,9 +470,9 @@ $CPY experiments/rerun_chain.py stamp --step P-2 --output $P2
 $CPY experiments/rerun_chain.py check --step P-2 --new $P2 --reference $P1
 ```
 
-- 관문: `check`가 P-1과 같은 시뮬레이터 타이밍임을 확인한다.
+- Gate: `check` confirms the same simulator timing as P-1.
 
-### 7.5 P-3 독립 seed 재측정(4-1의 재현 대조용)
+### 7.4 Step P-3: independent-seed re-measurement (for the reproduction check of 4-1)
 
 ```bash
 $CPY experiments/density_seed48.py plan
@@ -415,12 +480,12 @@ $PY  experiments/density_seed48.py run --out $P3 --workers $W
 $CPY experiments/rerun_chain.py stamp --step P-3 --output $P3 --probe --bind-manifest $P3/run_manifest.json
 ```
 
-- 출력: 15셀 × 25행(375행)과 `run_manifest.json`.
+- Outputs: 15 cells × 25 rows (375 rows) and `run_manifest.json`.
 
-### 7.6 4-1 기본값 재평가(표 V, 표 VII)
+### 7.5 Step 4-1: re-evaluation of the default (Table 3)
 
-- 입력: P-3.
-- 관문: `reproduce`가 4-1의 결과 중 P-3과 같은 375행이 **정확히 같음**을 확인한다.
+- Input: P-3.
+- Gate: `reproduce` confirms that the 375 rows of 4-1 that match P-3 are **exactly identical**.
 
 ```bash
 $CPY experiments/default_inefficiency.py plan
@@ -431,12 +496,12 @@ $CPY experiments/rerun_chain.py check --step 4-1 --new $R41 --reference $P3
 $CPY experiments/default_inefficiency.py reproduce --out $R41 --reference $P3
 ```
 
-- 출력: `comparisons.csv`, `interactions.csv`, `summary.md`, `reproduction.json`, 셀 폴더(`n16_vo4_msdu16000/runs.csv` 등, 720회).
-- 논문 항목: 표 VII, 그림 3(a).
+- Outputs: `comparisons.csv`, `interactions.csv`, `summary.md`, `reproduction.json`, cell folders (`n16_vo4_msdu16000/runs.csv` and so on, 720 runs).
+- Paper items: Table 3, Sections 4.1 and 4.2 (via panel `a` of `fig4_best_map.json`, Section 8).
 
-### 7.7 P-4 묶음 도착과 펼침 도착(입력)
+### 7.6 Step P-4: burst and spread arrival (input)
 
-- 출력 하위 폴더 이름은 `mini-main`이어야 한다(뒤 단계가 이 이름으로 원기록을 찾는다).
+- The output subfolder must be named `mini-main` (later steps look up the raw records by this name).
 
 ```bash
 $CPY experiments/burst_spread.py plan --plan $P4/plan.json
@@ -447,24 +512,25 @@ $CPY experiments/rerun_chain.py burst-spread-seal --root $P4
 $CPY experiments/rerun_chain.py stamp --step P-4 --output $P4
 ```
 
-- 출력: `summary.json`(이후 `$EF`). 4-4, P-5의 관문 입력.
+- Output: `summary.json` (later `$EF`). Gate input of 4-4 and P-5.
 
-### 7.8 5-4 S3 1단계(입력)
+### 7.7 Step 5-4: S3 stage 1 (input)
 
-- 입력: P-3의 `run_manifest.json`, 그리고 사전 고정 선택을 적은 `$S54/approval.json`.
-- `approval.json`은 저장소 밖 도구로 만들었다(**확인 필요**, 10절). 형식은 `experiments/s3_stage1.py`의 `verify_approval`이
-  정하며, 정규 JSON(`s3_stage1.atomic_json`으로 쓰기)으로 다음을 담는다.
-  - `plan_sha256`: 커밋된 `experiments/plans/s3_stage1/plan.json`의 SHA-256
-  - 사전 고정한 선택 묶음: 시나리오 `["S3a", "S3b"]`, 주 지표 `"maximum phase relative regret"`,
-    P1* 정규화 기준 `"selected composition three-seed mean p95"`, 관문 문턱 `gate_threshold_pct` = 10
+- Inputs: `run_manifest.json` of P-3, and `$S54/approval.json`, which records the selection fixed in advance.
+- `approval.json` was created with a tool outside this repository (**to be confirmed**, Section 11). Its format is
+  defined by `verify_approval` in `experiments/s3_stage1.py`. It is canonical JSON (write it with `s3_stage1.atomic_json`) containing:
+  - `plan_sha256`: the SHA-256 of the committed `experiments/plans/s3_stage1/plan.json`
+  - the selection fixed in advance: scenarios `["S3a", "S3b"]`, primary metric `"maximum phase relative regret"`,
+    P1* normalization reference `"selected composition three-seed mean p95"`, gate threshold `gate_threshold_pct` = 10
   - `gate_scope` = `[160]`, `absolute_ms_threshold` = `null`
-  - `evidence`: 위 선택을 적은 근거 파일의 `path`(절대 경로)와 `sha256`
-  - `task_a_manifest`, `task_a_manifest_sha256`: `$P3/run_manifest.json`의 절대 경로와 SHA-256
-  
-  만든 뒤 `s3_stage1.verify_approval(<파일>, s3_stage1.committed(s3_stage1.PLAN))`가 예외 없이 끝나면 된다.
-  경로가 절대 경로로 기록되므로 이 파일은 만든 기계에서만 유효하다. P-3을 같은 클론에서 먼저 돌려야 계보 대조를 통과한다.
+  - `evidence`: the `path` (absolute) and `sha256` of the evidence file that records the selection above
+  - `task_a_manifest`, `task_a_manifest_sha256`: the absolute path and SHA-256 of `$P3/run_manifest.json`
 
-- 관문: `freeze-eval`이 만든 평가 계획이 커밋된 `experiments/plans/std16/5-4_s3_stage1/msdu<N>/eval_plan.json`과 같아야 한다.
+  The file is valid when `s3_stage1.verify_approval(<file>, s3_stage1.committed(s3_stage1.PLAN))` finishes without
+  an exception. Paths are recorded as absolute paths, so the file is valid only on the machine where it was created.
+  Run P-3 first in the same clone so that the lineage check passes.
+
+- Gate: the evaluation plan written by `freeze-eval` must equal the committed `experiments/plans/std16/5-4_s3_stage1/msdu<N>/eval_plan.json`.
 
 ```bash
 for N in 160 16000 1600; do
@@ -477,9 +543,9 @@ for N in 160 16000 1600; do
 done
 ```
 
-- 출력: `$S54/msdu<N>/{selection, selection.json, summary.json}`. `$S3SEL`(160 B 선택 기록)이 4-4와 5-1의 관문 입력.
+- Outputs: `$S54/msdu<N>/{selection, selection.json, summary.json}`. `$S3SEL` (the 160 B selection records) is a gate input of 4-4 and 5-1.
 
-### 7.9 P-5 펼침 도착 S3(입력)
+### 7.8 Step P-5: spread-arrival S3 (input)
 
 ```bash
 PSHA=$(shasum -a 256 $P4/plan.json | cut -d' ' -f1)
@@ -501,13 +567,13 @@ $CPY experiments/rerun_chain.py check --step P-5 --new $P5/selection --reference
 $CPY experiments/rerun_chain.py stamp --step P-5 --output $P5
 ```
 
-- 관문: `prepare-static`이 P-4의 정적 원기록 150개를 SHA로 대조한다. `check`가 타이밍 동일을 확인한다.
-- 워커는 8 이하를 권장한다(원 실행 조건).
+- Gate: `prepare-static` checks the 150 static raw records of P-4 by SHA. `check` confirms the same timing.
+- Eight or fewer workers are recommended (the condition of the original run).
 
-### 7.10 4-4 CWds 선별과 메뉴 항목(표 VI, 그림 3, 4.3절)
+### 7.9 Step 4-4: CWds screening and menu items (Table 2, Fig. 3, Sections 4.2 and 4.3)
 
-- 입력: `$EF`(P-4), `$S3SEL`(5-4).
-- 관문: `--gate-first`로 관문 작업만 먼저 돌리고, `compat`이 P-4와 5-4의 같은 설정 기록과 바이트 동일을 확인한다.
+- Inputs: `$EF` (P-4), `$S3SEL` (5-4).
+- Gate: `--gate-first` runs only the gate tasks first, and `compat` confirms that they are byte-identical to the records with the same configuration in P-4 and 5-4.
 
 ```bash
 $CPY experiments/cwds_screen.py plan --plan $R44/plan.json --standard-only
@@ -520,16 +586,17 @@ $CPY experiments/cwds_screen.py summarize --plan $R44/plan.json --output $R44/ma
 $CPY experiments/cwds_screen.py audit     --plan $R44/plan.json --output $R44/main --ef-summary $EF --s3-selection $S3SEL
 $CPY experiments/cwds_screen_menu45.py summarize --plan $R44/plan.json --output $R44/main --ef-summary $EF --s3-selection $S3SEL
 $CPY experiments/cwds_screen_menu45.py audit     --plan $R44/plan.json --output $R44/main --ef-summary $EF --s3-selection $S3SEL
-# CPython 교차 확인(정적 실행의 대표, 5회)
+# CPython cross-check (representative for static runs, 5 runs)
 $CPY experiments/cwds_screen.py run --plan $R44/plan.json --output $R44/cpython --subset cpython-crosscheck --workers 5
 $CPY experiments/cwds_screen.py crosscheck --plan $R44/plan.json --a $R44/main --b $R44/cpython \
      --subset cpython-crosscheck --report $R44/crosscheck.json
 $CPY experiments/rerun_chain.py stamp --step 4-4 --output $R44/main --also $R44/main/summary --also $R44/main/summary45
 ```
 
-- 출력: `main/summary/`, `main/summary45/`(메뉴 항목 판정), `crosscheck.json`(이후 단계의 대표 교차 확인 보고).
+- Outputs: `main/summary/`, `main/summary45/` (menu item decisions), `crosscheck.json` (the representative cross-check report used by later steps).
+- Paper items: the screening of A5 (Section 4.3), the A5 and A0 values of Section 4.2, and the static data of Fig. 3.
 
-### 7.11 4-5 CWds 후속과 4-5b 묶음 완료(4.2절)
+### 7.10 Step 4-5: CWds follow-up, and step 4-5b: frame completion (Section 4.2)
 
 ```bash
 SCR=(--screen-plan $R44/plan.json --screen-output $R44/main)
@@ -546,15 +613,16 @@ $CPY experiments/cwds_followup.py summarize --plan $R45/plan.json --output $R45/
      --ef-summary $EF --crosscheck $R45/crosscheck_skip.json
 $CPY experiments/cwds_followup.py audit --plan $R45/plan.json --output $R45/main "${SCR[@]}" "${S45[@]}" --ef-summary $EF
 $CPY experiments/rerun_chain.py stamp --step 4-5 --output $R45/main --also $R45/main/summary
-# 4-5b(새 시뮬레이션 없음)
+# 4-5b (no new simulation)
 $CPY experiments/group_completion.py summarize "${SCR[@]}" --followup-plan $R45/plan.json --followup-output $R45/main --summary-dir $GC
 $CPY experiments/group_completion.py audit     "${SCR[@]}" --followup-plan $R45/plan.json --followup-output $R45/main --summary-dir $GC
 ```
 
-- 관문: 관문 작업이 4-4의 같은 작업과 바이트 동일.
-- 논문 항목: 4.2절의 A5 효과(`summary.md` "C" 절), 묶음 완료(`$GC/summary.md`), 4.3절 QSRC 3의 득실.
+- Gate: the gate tasks are byte-identical to the same tasks of 4-4.
+- Paper item: Section 4.2, reproduction of the A5 effect on the re-measurement set (section `## C —` of `$R45/main/summary/summary.md`, rows C1 and C2).
+- The last two commands (step 4-5b) and section `## B —` of the same summary produce results not reported in the paper (Section 9.9).
 
-### 7.12 4-6 메뉴 항목과 BE AIFSN 5(4.2절, 그림 3)
+### 7.11 Step 4-6: menu items with BE AIFSN 5 (Section 4.2, Fig. 3)
 
 ```bash
 $CPY experiments/cwds_be5.py plan --plan $R46/plan.json
@@ -571,7 +639,9 @@ $CPY experiments/cwds_be5.py audit --plan $R46/plan.json --output $R46/main "${S
 $CPY experiments/rerun_chain.py stamp --step 4-6 --output $R46/main --also $R46/main/summary
 ```
 
-### 7.13 4-3 P-EDCA 끔에서 BE AIFSN(표 IX)
+- Paper items: the BE AIFSN 5 effects of Section 4.2 (section 1 of `$R46/main/summary/summary.md`) and the BE AIFSN 5 items of Fig. 3.
+
+### 7.12 Step 4-3: BE AIFSN with P-EDCA disabled (Section 4.2)
 
 ```bash
 B5=(--be5-plan $R46/plan.json --be5-output $R46/main)
@@ -588,12 +658,13 @@ $CPY experiments/cwds_be_nopedca.py audit --plan $R43/plan.json --output $R43/ma
 $CPY experiments/rerun_chain.py stamp --step 4-3 --output $R43/main --also $R43/main/summary
 ```
 
-- 출력: `main/summary/{summary.md, items.csv}`. 5-3의 OFF 정적 기준 출처이기도 하다.
+- Outputs: `main/summary/{summary.md, items.csv}`. This step is also the source of the OFF static reference of 5-3.
+- Paper items: the OFF values of Section 4.2 (15.31 ms, the BE ratio 0.019, the comparison with and without P-EDCA) and the OFF cells of Fig. 3. The full tables of this summary are described in Section 9.9.
 
-### 7.14 4-2 기본값과 OFF의 투입 방식 비교(표 VIII)
+### 7.13 Step 4-2: arrival pattern of the default and OFF (Section 4.1)
 
-- 계획은 커밋된 `experiments/plans/off_arrival_confirm/plan.json`이다.
-- 관문: 관문 작업이 4-5의 같은 작업 기록과 바이트 동일.
+- The plan is the committed `experiments/plans/off_arrival_confirm/plan.json`.
+- Gate: the gate tasks are byte-identical to the records of the same tasks in 4-5.
 
 ```bash
 $CPY experiments/off_arrival_confirm.py plan
@@ -601,7 +672,7 @@ $PY  experiments/off_arrival_confirm.py run --output $R42/main --workers $W --su
 $CPY experiments/rerun_chain.py check --step 4-2 --new $R42/main --reference $R45/main
 $CPY experiments/off_arrival_confirm.py compat --output $R42/main --reference $R45/main --reference-plan $R45/plan.json
 $PY  experiments/off_arrival_confirm.py run --output $R42/main --workers $W
-# CPython 교차 확인(작다)
+# CPython cross-check (small)
 $CPY experiments/off_arrival_confirm.py run --output $R42/cpython --subset cpython-crosscheck --compat $R42/main/compat.json
 $CPY experiments/off_arrival_confirm.py crosscheck --a $R42/main --b $R42/cpython --report $R42/crosscheck.json
 $CPY experiments/off_arrival_confirm.py summarize --output $R42/main --d72-summary $R43/main/summary/summary.json \
@@ -609,14 +680,16 @@ $CPY experiments/off_arrival_confirm.py summarize --output $R42/main --d72-summa
 $CPY experiments/rerun_chain.py stamp --step 4-2 --output $R42/main --also $R42/main/summary
 ```
 
-- 참고: 논문 결과는 교차 확인을 4-4 대표 보고로 생략 기록했다. 이 러너는 커밋된 계획과 실행 계획(계획 + 결과 폴더 계보)이
-  달라서, 생략 기록을 쓰려면 `off_arrival_confirm.output_plan(DEFAULT_PLAN, <결과>/main)`을 정규 JSON으로 써서
-  `skip-crosscheck --plan`에 넘겨야 한다. 위처럼 실제 교차 확인을 하면 이 과정이 필요 없다.
+- Note: for the paper results the cross-check was recorded as omitted, based on the representative report of 4-4.
+  The plan of this runner differs from the committed plan (it adds the lineage of the result folder), so to record
+  an omission, write `off_arrival_confirm.output_plan(DEFAULT_PLAN, <results>/main)` as canonical JSON and pass it to
+  `skip-crosscheck --plan`. With the actual cross-check above, this is not needed.
+- Paper item: the rank reversal by arrival pattern in Section 4.1 (sections 1 and 2 of `$R42/main/summary/summary.md`, seed 4–8 columns).
 
-### 7.15 5-1 시나리오 상한, 메뉴 K = 12(5장)
+### 7.14 Step 5-1: scenario headroom, menu K = 12 (Section 5.3)
 
-- 입력: P-5(`static_reference.json`, `selection`), `$S3SEL`.
-- 관문: 관문 작업이 P-5와 5-4의 같은 설정 기록과 바이트 동일.
+- Inputs: P-5 (`static_reference.json`, `selection`), `$S3SEL`.
+- Gate: the gate tasks are byte-identical to the records with the same configuration in P-5 and 5-4.
 
 ```bash
 $CPY experiments/s3_menu_v2.py plan --plan $R51/plan.json --item-set menu_v3_be
@@ -628,7 +701,7 @@ $CPY experiments/s3_menu_v2.py compat --plan $R51/plan.json --output $R51/main \
 $PY  experiments/s3_menu_v2.py run --plan $R51/plan.json --output $R51/main --workers $W --subset selection
 $CPY experiments/s3_menu_v2.py freeze --plan $R51/plan.json --output $R51/main
 $PY  experiments/s3_menu_v2.py run --plan $R51/plan.json --output $R51/main --workers $W --subset evaluation
-# CPython 교차 확인(전환 시나리오 실행의 대표, 3회)
+# CPython cross-check (representative for switching-scenario runs, 3 runs)
 $CPY experiments/s3_menu_v2.py run --plan $R51/plan.json --output $R51/cpython --subset cpython-crosscheck --workers 3 \
      --compat $R51/main/compat.json --eval-plan $R51/main/eval_plan.json
 $CPY experiments/s3_menu_v2.py crosscheck --plan $R51/plan.json --a $R51/main --b $R51/cpython --report $R51/crosscheck.json
@@ -637,7 +710,9 @@ $CPY experiments/s3_menu_v2.py audit     --plan $R51/plan.json --output $R51/mai
 $CPY experiments/rerun_chain.py stamp --step 5-1 --output $R51/main --also $R51/main/summary
 ```
 
-### 7.16 5-2 BE 보호 판(5장)
+- Paper items: the selection without OFF (Section 5.3), the static selection means used for the cross costs, and the AGILE HIGH and AGILE LOW runs used in Section 6.4.
+
+### 7.15 Step 5-2: BE-protected variant (Sections 5.1 and 5.3)
 
 ```bash
 S3REF=(--s3-plan $R51/plan.json --s3-output $R51/main)
@@ -655,9 +730,9 @@ $CPY experiments/s3_menu_v2_beguard.py audit --plan $R52/plan.json --output $R52
 $CPY experiments/rerun_chain.py stamp --step 5-2 --output $R52/main --also $R52/main/summary
 ```
 
-### 7.17 5-3 시나리오 상한, 메뉴 K = 13(표 X)
+### 7.16 Step 5-3: scenario headroom, menu K = 13 (Table 4)
 
-- 입력: 5-1, 5-2, 4-3(OFF 정적 기준).
+- Inputs: 5-1, 5-2, 4-3 (OFF static reference).
 
 ```bash
 BGREF=(--bg-plan $R52/plan.json --bg-output $R52/main)
@@ -678,21 +753,22 @@ $CPY experiments/s3_menu_v2_off.py audit --plan $R53/plan.json --output $R53/mai
 $CPY experiments/rerun_chain.py stamp --step 5-3 --output $R53/main --also $R53/main/summary
 ```
 
-- `--static-source decision72`는 "OFF의 정적 기준을 4-3의 기록에서 가져온다"는 뜻의 선택지 이름이다.
-- 논문 항목: 표 X, 5장 본문, 6장의 상한(P2)과 규칙 항목의 원천.
+- `--static-source decision72` is the name of the option "take the OFF static reference from the records of 4-3".
+- Paper items: Table 4, Section 5.3, and the source of the headroom (P2) and rule items of Section 6.
 
-### 7.18 6-0 관측 상수 재도출(표 XI)
+### 7.17 Step 6-0: re-derivation of the observation constants (Table 5)
 
-- 관문: 종료 코드 0이면 5-1 기록에서 다시 도출한 값이 코드 상수(`V3_EDGES`, `FEATURE_CENTER_V3`, `FEATURE_SCALE_V3`)와 같다. 1이면 다르다(학습으로 넘어가지 않는다).
+- Gate: exit code 0 means that the values re-derived from the 5-1 records equal the code constants (`V3_EDGES`,
+  `FEATURE_CENTER_V3`, `FEATURE_SCALE_V3`). Exit code 1 means they differ (do not continue to training).
 
 ```bash
 $CPY experiments/menu_rl_constants.py derive --check --source $R51 --out $C0
 ```
 
-### 7.19 6-2 RL 본 학습(6장 전체)
+### 7.18 Step 6-2: main RL training (Section 6)
 
-- 입력: 6-0 통과. DQN은 1.1절의 고정 환경(numpy, BLAS 단일 스레드)에서 실행한다.
-- 실행 20개는 서로 독립이다.
+- Input: 6-0 passed. Run DQN in the fixed environment of Section 1.1 (numpy, single-threaded BLAS).
+- The 20 runs are independent.
 
 ```bash
 ARGS=(--scenario s3train --episodes 10 --rounds 80 --validate-every 5 --menu v3-be-off --q-init -24 --active-pedca capable)
@@ -700,17 +776,19 @@ for s in $(seq 1 10); do
   $CPY experiments/train_menu_rl.py "${ARGS[@]}" --algo tabq --seed $s --worker-python $PY --workers $W --out $C/main_tabq_s$s
   $CPY experiments/train_menu_rl.py "${ARGS[@]}" --algo dqn  --seed $s --worker-python $PY --workers $W --out $C/main_dqn_s$s
 done
-# 중단되면 같은 명령에 --resume
+# if interrupted, rerun the same command with --resume
 ```
 
-- 출력: `config.json`, `final.json`(TabQ) 또는 `final.npz`(DQN), 라운드별 저장본(`round_*.json` 또는 `round_*.npz`), `validation.csv`, `curve.csv`, `episodes.csv`, `transitions.csv`.
-- 표 XI의 값: `config.json`과 `train_menu_rl.py --help`의 기본값. 마지막 라운드(80)의 정책을 평가에 쓴다(검증값으로 고르지 않는다).
+- Outputs: `config.json`, `final.json` (TabQ) or `final.npz` (DQN), per-round checkpoints (`round_*.json` or `round_*.npz`), `validation.csv`, `curve.csv`, `episodes.csv`, `transitions.csv`.
+- Values of Table 5: `config.json` and the defaults of `train_menu_rl.py --help`. The policy of the last round (80)
+  is evaluated (it is not selected by validation values).
+- Paper items: all policies of Tables 6 to 8; Section 6.5 (validation records) and Section 6.6 (training records).
 
-### 7.20 6-3 RL 평가(표 XII, 그림 4–6)
+### 7.19 Step 6-3: RL evaluation (Table 6, Sections 6.3 and 6.4)
 
-- 입력: 6-2의 최종 정책 20개, 5-3(`--k15`), 5-1(`--k14`).
-- `plan`은 DQN `.npz`를 읽으므로 numpy가 있는 CPython으로 실행한다.
-- 관문: 관문 작업(P0와 P2의 seed 19)이 5-1, 5-3의 같은 기록과 바이트 동일.
+- Inputs: the 20 final policies of 6-2, 5-3 (`--k15`), 5-1 (`--k14`).
+- `plan` reads the DQN `.npz` files, so run it with CPython with numpy.
+- Gate: the gate tasks (P0 and P2 with seed 19) are byte-identical to the same records of 5-1 and 5-3.
 
 ```bash
 CP=()
@@ -721,7 +799,7 @@ $CPY experiments/eval_menu_rl_s3.py run --out $E --subset gate --workers 2 --pyt
 $CPY experiments/rerun_chain.py check --step 6-3 --new $E --reference $R53/main --reference $R51/main
 $CPY experiments/eval_menu_rl_s3.py compat --out $E
 $CPY experiments/eval_menu_rl_s3.py run --out $E --subset evaluation --workers $W --python $PY
-# CPython 교차 확인(RL 평가의 대표)
+# CPython cross-check (representative for RL evaluation)
 $CPY experiments/eval_menu_rl_s3.py run --plan $E/plan.json --out $E-cpython --subset cpython-crosscheck --workers 2 \
      --python $CPY --compat $E/compat.json
 $CPY experiments/eval_menu_rl_s3.py crosscheck --plan $E/plan.json --a $E --b $E-cpython
@@ -730,10 +808,10 @@ $CPY experiments/rl_capture.py audit --out $E
 $CPY experiments/rerun_chain.py stamp --step 6-3 --output $E --also $E/summary
 ```
 
-- `--checkpoint`는 평가할 정책 파일(TabularQ `final.json`, DQN `final.npz`)을 하나씩 넘긴다. 7.24, 7.25, 7.27절도 같다.
-- `rl_capture.py summarize`는 `$E/crosscheck.json`을 읽는다. 교차 확인을 생략하려면 `--skip-crosscheck "<이유>"`를 준다.
+- `--checkpoint` passes one policy file to evaluate (TabularQ `final.json`, DQN `final.npz`). The same applies in Sections 9.5, 9.6 and 9.8.
+- `rl_capture.py summarize` reads `$E/crosscheck.json`. To omit the cross-check, give `--skip-crosscheck "<reason>"`.
 
-### 7.21 6-4 지연 오라클과 6-5 규칙 기준선(표 XII, 그림 4–6)
+### 7.20 Step 6-4: delayed oracle, and step 6-5: rule baseline (Table 6, Section 6.3)
 
 ```bash
 # 6-4
@@ -753,10 +831,266 @@ $CPY experiments/rl_rule_capture.py audit --out $RR --eval $E
 for d in $L $RR; do $CPY experiments/rerun_chain.py stamp --step $(basename $d | cut -d_ -f1) --output $d --also $d/summary; done
 ```
 
-- 규칙 항목(밀도가 낮을 때와 높을 때 쓸 항목)은 `plan-rule`이 5-3의 BE 보호 판 P2 일정에서 읽는다.
-  측정 전에 확인하려면 `eval_menu_rl_s3.rule_references(k15, k14)`를 호출해 출력한다.
+- The rule items (the items to use at low and at high density) are read by `plan-rule` from the P2 schedule of the
+  BE-protected variant of 5-3. To check them before measuring, call `eval_menu_rl_s3.rule_references(k15, k14)` and print the result.
 
-### 7.22 7-1 3GPP 응용 시나리오 상한(6.9절)
+### 7.21 Step 6-8: entry mechanism and validation-selected policies (Table 7, Section 6.6)
+
+- Inputs: 6-3 (`--eval`), 6-4 (`--lag`), 6-2 (policy folders, `--checkpoint-root`). Uses follow-up diagnostic evaluation set 1 (seeds 40–49).
+- Gate: the gate tasks are byte-identical to the same records of 6-3 and 6-4 (`compat`).
+
+```bash
+# entry mechanism (Table 7)
+$CPY experiments/rl_capture_followup.py plan-mechanism --out $M --eval $E --lag $L --tick-accel
+$CPY experiments/rl_capture_followup.py run --out $M --subset gate --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py compat --out $M
+$CPY experiments/rl_capture_followup.py run --out $M --subset main --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py summarize-mechanism --out $M
+# validation-selected policies (Section 6.6)
+$CPY experiments/rl_capture_followup.py select --eval $E --checkpoint-root $C
+$CPY experiments/rl_capture_followup.py plan-selected --out $S --eval $E --checkpoint-root $C --tick-accel
+$CPY experiments/rl_capture_followup.py run --out $S --subset gate --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py compat --out $S
+$CPY experiments/rl_capture_followup.py run --out $S --subset main --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py summarize-selected --out $S --mechanism $M
+```
+
+- Giving `--dry-run` to each `plan-*` only reports the number of tasks.
+
+### 7.22 Offline DQN loss fit (Section 6.6)
+
+```bash
+$CPY experiments/offline_dqn_loss_fit.py --runs-root $C --out $OF
+```
+
+- Refits only the loss function on the DQN transition records of 6-2, without simulation. Outputs `summary.md`, `summary.json`, `per_policy.csv`.
+
+### 7.23 Step 6-9: DQN retraining without error clipping, and step 6-10: its evaluation (Section 6.6)
+
+```bash
+for s in $(seq 1 10); do
+  $CPY experiments/train_menu_rl.py "${ARGS[@]}" --algo dqn --seed $s --huber-delta 1e9 --tick-accel \
+       --worker-python $PY --workers $W --out $C69/main_dqn_s$s
+done
+$CPY experiments/rl_capture_followup.py plan-retrain --out $P610 --eval $E --train-root $C69 --tick-accel
+$CPY experiments/rl_capture_followup.py run --out $P610 --subset gate --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py compat --out $P610
+$CPY experiments/rl_capture_followup.py run --out $P610 --subset main --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py summarize-retrain --out $P610 --mechanism $M --selected $S
+```
+
+- `--huber-delta 1e9` effectively disables the gradient clipping of the Huber loss (default 1).
+
+### 7.24 Step 6-11: count-based rule aware of the density increase (Table 8, Section 6.7)
+
+- Evaluates the rule fixed in advance on follow-up diagnostic evaluation set 2 (seeds 50–59).
+
+```bash
+$CPY experiments/rl_capture_followup.py plan-rule --out $U --eval $E --rule-ref $RR --lag $L --tick-accel
+$CPY experiments/rl_capture_followup.py run --out $U --subset gate --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py compat --out $U
+$CPY experiments/rl_capture_followup.py run --out $U --subset main --workers $W --python $PY
+$CPY experiments/rl_capture_followup.py summarize-rule --out $U
+```
+
+### 7.25 In-text numbers computed directly from the records
+
+Some numbers of the paper have no dedicated summary script. The commands below reproduce them from the outputs of
+the steps above (standard library only; run them after the steps they read).
+
+Section 3.1, calibration ratio. The reported values are the P-EDCA p99 values for one BSS with 160 B frames in reference [22] of the paper (IEEE 802.11-24/0467r1, slide 7). The printed ratios are 1.80–1.98.
+
+```bash
+# Section 3.1: ratio of the P-EDCA p99 (mode=ds, no PSRC limit) to the value reported in [22]
+$CPY - <<EOF
+import csv, collections as c
+reported = {5: 4.67, 8: 4.85, 9: 4.95, 12: 5.13, 13: 5.32, 16: 5.49}   # ms, P-EDCA p99 for one BSS, 160 B
+d = c.defaultdict(list)
+for r in csv.DictReader(open('$P6/main_1144_calibrate_psrc_unlimited.csv')):
+    if r['mode'] == 'ds':
+        d[int(r['num_sta'])].append(float(r['vo_pooled_p99_us']))
+for n in sorted(d):
+    ours = sum(d[n]) / len(d[n]) / 1000
+    print(n, round(ours, 2), reported[n], round(ours / reported[n], 2))
+EOF
+```
+
+Section 4.2, A2 minus OFF (both with BE AIFSN 3). The five conditions with BE STAs other than `16000B-vo12_be12-spread` give −1.65 to −2.09 ms, all with intervals that exclude 0.
+
+```bash
+# Section 4.2: A2 minus OFF (both BE AIFSN 3), same-seed pairs on the selection set
+$CPY - <<EOF
+import csv, statistics as st
+off = {r['condition']: [float(x) for x in r['reference_values_us'].split()]
+       for r in csv.DictReader(open('$R43/main/summary/items.csv')) if r['part'] == 'be5_minus_be3_pedca_off'}
+a2 = {r['condition']: [float(r['seed1_us']), float(r['seed2_us']), float(r['seed3_us'])]
+      for r in csv.DictReader(open('$R44/main/summary45/items.csv')) if r['item'] == 'a2_cw3-7_ds0_p4_q1'}
+for c in sorted(off):
+    d = [x - y for x, y in zip(a2[c], off[c])]
+    h = 4.303 * st.stdev(d) / 3 ** 0.5
+    print(c, round(st.mean(d) / 1000, 2), [round((st.mean(d) - h) / 1000, 2), round((st.mean(d) + h) / 1000, 2)])
+EOF
+```
+
+Section 5.3, cross costs (+91.28, +0.86 and +3.15 ms).
+
+```bash
+# Section 5.3: cross costs from the static selection-set means (BE-protected selection, 16,000 B)
+$CPY - <<EOF
+import json
+s = json.load(open('$R53/main/summary/summary.json'))['selection']['beguard']['16000']['static_mean_us']
+A2, A5, OFF = 'a2_cw3-7_ds0_p4_q1', 'a2_cw7-7_ds2_p4_q1', 'nopedca_be3'
+print('A2 - OFF in VO12-BE12:', round((s['vo12_be12'][A2] - s['vo12_be12'][OFF]) / 1000, 2))
+print('A5 - A2 in VO4-BE12:', round((s['vo4_be12'][A5] - s['vo4_be12'][A2]) / 1000, 2))
+print('A5 - OFF in VO12-BE12:', round((s['vo12_be12'][A5] - s['vo12_be12'][OFF]) / 1000, 2))
+EOF
+```
+
+Section 6.5, validation fluctuation (20.8 and 10.2 ms) and Spearman correlations (+0.88 and +0.89).
+
+```bash
+# Section 6.5: validation fluctuation and rank correlation in the density-increase interval of SVO
+$CPY - <<EOF
+import csv, statistics as st, collections as c
+def ranks(x):
+    order = sorted(range(len(x)), key=lambda i: x[i])
+    r = [0] * len(x)
+    for k, i in enumerate(order):
+        r[i] = k + 1
+    return r
+ev = c.defaultdict(list)
+for r in csv.DictReader(open('$E/summary/rl_items.csv')):
+    if r['scenario'] == 'S3a' and r['phase'] == 'p2-vo12-be12':
+        ev[(r['algo'], int(r['train_seed']))].append(float(r['worst_vo_p95_us']))
+for algo in ('tabq', 'dqn'):
+    jumps, last, final = [], [], []
+    for s in range(1, 11):
+        v = c.defaultdict(list)
+        for r in csv.DictReader(open('$C/main_' + algo + '_s' + str(s) + '/validation.csv')):
+            if r['scenario'] == 'S3a' and int(r['round']) >= 20:
+                v[int(r['round'])].append(float(r['phase2_worst_p95_us']))
+        m = [st.mean(v[k]) / 1000 for k in sorted(v)]
+        jumps.append(max(abs(a - b) for a, b in zip(m, m[1:])))
+        last.append(m[-1])
+        final.append(st.mean(ev[(algo, s)]))
+    ra, rb = ranks(last), ranks(final)
+    rho = 1 - 6 * sum((a - b) ** 2 for a, b in zip(ra, rb)) / (10 * (10 ** 2 - 1))
+    print(algo, 'median of the largest change (ms):', round(st.median(jumps), 1), 'Spearman:', round(rho, 2))
+EOF
+```
+
+Section 6.6, state aliasing in the first DQN training history (133 episodes; 4 STAs and 4.8 ms, then 12 STAs and 39.5 ms).
+
+```bash
+# Section 6.6: first DQN training seed, episodes from VO4-BE12 to VO12-BE12 and observations around the switch
+$CPY - <<EOF
+import csv, statistics as st, collections as c
+run = '$C/main_dqn_s1'
+print('episodes:', sum(r['scenario'] == 'S3T-vo4_be12-vo12_be12' for r in csv.DictReader(open(run + '/episodes.csv'))))
+eps = c.defaultdict(list)
+for r in csv.DictReader(open(run + '/transitions.csv')):
+    if r['scenario'] == 'S3T-vo4_be12-vo12_be12':
+        eps[(r['round'], r['worker'])].append(r)
+at, nxt = [], []
+for rows in eps.values():
+    rows.sort(key=lambda r: int(r['step']))
+    for a, b in zip(rows, rows[1:]):
+        if a['composition'] == 'vo4_be12' and b['composition'] == 'vo12_be12':
+            at.append((float(a['s2_active_pedca']), float(a['s2_worst_p95_us'])))
+            nxt.append((float(b['s2_active_pedca']), float(b['s2_worst_p95_us'])))
+for name, x in (('at the switch', at), ('next decision', nxt)):
+    print(name, st.median([v[0] for v in x]), round(st.median([v[1] for v in x]) / 1000, 1))
+EOF
+```
+
+Section 6.6, item held at the density-increase instant (19 of 50 DQN runs, 5 of 50 TabularQ runs).
+
+```bash
+# Section 6.6: item held at the density-increase instant (decision starting at 6.0 s), evaluation set
+$CPY - <<EOF
+import json, glob, collections as c
+for algo in ('DQN', 'TabQ'):
+    held = c.Counter()
+    for f in glob.glob('$E/tasks/eval-' + algo + '-s*-S3a-s*.json'):
+        d = json.load(open(f))['result']['decisions']
+        held[[x for x in d if x['start_us'] == 6000000][0]['item']] += 1
+    weak = sum(v for k, v in held.items() if k.split('-')[0] in ('M6', 'M3'))
+    print(algo, 'runs:', sum(held.values()), 'A2 or A3 family:', weak, dict(held))
+EOF
+```
+
+Section 6.6, smallest reward in the DQN training records (−30.5).
+
+```bash
+# Section 6.6: smallest per-decision reward in the DQN training records
+$CPY - <<EOF
+import csv
+print(min(float(r['reward']) for s in range(1, 11)
+          for r in csv.DictReader(open('$C/main_dqn_s' + str(s) + '/transitions.csv'))))
+EOF
+```
+
+---
+
+## 8. Regenerating the figures
+
+`experiments/paper_a_figures.py` draws Figs. 2 and 3 of the paper (Fig. 1 is a concept diagram outside this
+repository), and four further figures described in Section 9.9. Each figure is written as `.pdf`, `.png` (300 dpi)
+and `.json` (the numbers drawn in the figure, with source files and SHA-256).
+
+```bash
+# all figures, in the compact layout used for the paper
+$CPY experiments/paper_a_figures.py --fig all --compact --root $R --out $R/_figures
+# a single figure
+$CPY experiments/paper_a_figures.py --fig fig_capture --compact --root $R --out $R/_figures
+# JSON data only, without matplotlib
+$CPY experiments/paper_a_figures.py --fig all --data-only --root $R --out $R/_figures
+```
+
+| Paper figure | `--fig` value | File |
+|---|---|---|
+| Fig. 2 | `fig_scenarios` | `fig_scenarios.pdf` |
+| Fig. 3 | `fig4_best_map` | `fig4_best_map.pdf` |
+
+- `--compact` applies to `fig4_best_map`, `fig_capture`, `fig_boundary_actions`, `fig_delay_be` and `fig_3gpp_pdb`.
+  The compact `fig4_best_map` keeps only the BE-protected panel (Fig. 3). The JSON is the same with and without `--compact`.
+- Section 6.3 of the paper uses numbers from `fig_boundary_actions.json` (`key_times_S3a`), although the figure itself
+  is not in the paper. `--fig fig_boundary_actions --data-only` writes this JSON without matplotlib.
+- The script reads fixed folder names (`4-1_default_inefficiency_20261123` and so on). If they differ from the names in Section 4, the figures fail.
+- Some default paths shown by `--help` are paths of the original environment, so always give `--root` and `--out`.
+
+---
+
+## 9. Additional experiments not reported in the paper
+
+The steps and outputs in this section are not reported in the paper. They are kept for completeness and for further
+work. None of them is needed for the tables, figures or numbers of the paper. They use the variables of Section 4
+and, where noted, arrays defined in Section 7.
+
+### 9.1 Overview
+
+| Content | Steps | Main outputs |
+|---|---|---|
+| 3GPP TR 38.838 application traffic scenarios (AR video): headroom, and PDB satisfaction of frozen and retrained policies | 7-1, 7-2, 7-5, 7-6 | `$T/main/summary/`, `$F72/summary/generalization.{md,json,csv}`, `$RT/summary/generalization.json`, figure `fig_3gpp_pdb` |
+| 3GPP traffic variants: frame-size jitter and 20 Mb/s | 7-3, 7-4 | `$TJ/compare`, `$TR/compare`, `$TR/main/summary` |
+| Two BSSs in mutual range, static configurations | 8-1 | `$O/run/summary/obss_static_summary.{md,json}` |
+| Check against the evaluation setup of the TGbn contribution IEEE 802.11-26/0932 | P-7 | `$P7/validation_0932.csv` |
+| Earlier two-phase STA-count scenario with RL | 6-7 | `$S2/eval`, `$S2/s2_oracle` |
+| Outputs of main steps not reported in the paper (frame completion delay, AGILE LOW decomposition, full BE AIFSN tables, further figures) | 4-2, 4-3, 4-5, 4-5b, 5-3, 6-3, 6-10, figures | Section 9.9 |
+
+The 3GPP traffic model is defined in `experiments/tr38838_inputs.py` (`RATE_BPS`, `FPS`, `SIZE_STD_FRACTION`,
+`PDB_US`, `PDB_AUX_US`, `PDB_TARGET`, `SPLIT_BYTES`).
+
+### 9.2 Step P-7: configuration check against the TGbn 0932 setup
+
+```bash
+mkdir -p $P7
+$PY experiments/validation_0932.py --scenario both --sim-time-s 10 --seeds 1,2,3 --jobs $W --out $P7/validation_0932.csv
+```
+
+- Output: `validation_0932.csv`.
+
+### 9.3 Step 7-1: 3GPP application scenario headroom
 
 ```bash
 REP=(--representative $R44/crosscheck.json --representative $R51/crosscheck.json)
@@ -774,16 +1108,16 @@ $CPY experiments/s3_tr38838.py audit     --plan $T/plan.json --output $T/main --
 $CPY experiments/rerun_chain.py stamp --step 7-1 --output $T/main --also $T/main/summary
 ```
 
-- 관문: 관문 작업이 5-1, 5-3의 16000 B 정적 기록과 바이트 동일.
+- Gate: the gate tasks are byte-identical to the 16,000 B static records of 5-1 and 5-3.
 
-### 7.23 7-3 지터 켬, 7-4 20 Mb/s(보조)
+### 9.4 Steps 7-3 (jitter on) and 7-4 (20 Mb/s)
 
-7-1과 같은 순서이며 `plan`에 `--jitter`(7-3) 또는 `--rate-mbps 20`(7-4)을 더한다. 7-3은 정적 묶음만 돌린다.
+These follow the same order as 7-1, with `--jitter` (7-3) or `--rate-mbps 20` (7-4) added to `plan`. Step 7-3 runs only the static subset.
 
 ```bash
 # 7-4
 $CPY experiments/s3_tr38838.py plan --plan $TR/plan.json --k15 $R53 --k14 $R51 --rate-mbps 20
-#   ... 7-1과 같은 gate, check(--step 7-4), compat, selection, freeze, evaluation, skip-crosscheck, summarize, audit ...
+#   ... then gate, check (--step 7-4), compat, selection, freeze, evaluation, skip-crosscheck, summarize, audit as in 7-1 ...
 $CPY experiments/tr38838_static_compare.py --out $TR/compare \
      --source r10="$T/main:group=static,kind=static" \
      --source r20="$TR/main:group=static,kind=static,rate_mbps=20" \
@@ -800,9 +1134,9 @@ $CPY experiments/tr38838_static_compare.py --out $TJ/compare \
 $CPY experiments/rerun_chain.py stamp --step 7-3 --output $TJ/main
 ```
 
-- 7-4는 끝에 `rerun_chain.py stamp --step 7-4 --output $TR/main --also $TR/main/summary`를 더한다.
+- For 7-4, add `rerun_chain.py stamp --step 7-4 --output $TR/main --also $TR/main/summary` at the end.
 
-### 7.24 7-2 동결 정책의 3GPP 평가(6.9절, 그림 7)
+### 9.5 Step 7-2: 3GPP evaluation of the frozen policies
 
 ```bash
 T3=(--k15 $R53 --k14 $R51 --s3tr-plan $T/plan.json --s3tr-output $T/main)
@@ -818,9 +1152,10 @@ $CPY experiments/tr38838_capture.py summarize "${G3[@]}" --k15 $R53 --rl16 $E/su
 $CPY experiments/tr38838_capture.py audit "${G3[@]}"
 ```
 
-- `CP` 배열은 7.20절의 것이다.
+- The `CP` array is the one defined in Section 7.19.
+- Outputs: `$F72/summary/generalization.{md,json,csv}` (headroom and PDB satisfaction of the frozen RL policies and the rule).
 
-### 7.25 7-5 3GPP 트래픽 학습과 7-6 평가(6.9절, 그림 7)
+### 9.6 Step 7-5: training with 3GPP traffic, and step 7-6: its evaluation
 
 ```bash
 for s in 1 2 3; do
@@ -843,9 +1178,12 @@ $CPY experiments/tr38838_capture.py audit "${G3[@]}" --eval-retrained $RT \
      --summary $RT/summary/generalization.json --report $RT/summary/generalization_audit.json
 ```
 
-### 7.26 8-1 두 BSS, 서로 모두 들림(보조)
+- `ARGS` is the array of Section 7.18; `T3` and `G3` are those of Section 9.5.
+- Output: `$RT/summary/generalization.json` (PDB satisfaction of the retrained policies).
 
-- 관문: 이웃 BSS가 조용한 관문 작업이 단일 BSS 정적 기록과 바이트 동일.
+### 9.7 Step 8-1: two BSSs in mutual range
+
+- Gate: gate tasks with a quiet neighboring BSS are byte-identical to the single-BSS static records.
 
 ```bash
 $CPY experiments/obss_static.py plan --plan $O/plan.json
@@ -859,9 +1197,9 @@ $CPY experiments/obss_static.py audit     --plan $O/plan.json --output $O/run --
 $CPY experiments/rerun_chain.py stamp --step 8-1 --output $O/run --also $O/run/summary
 ```
 
-- 출력: `run/summary/obss_static_summary.{md,json}`. 논문에 수치 인용 없음.
+- Output: `run/summary/obss_static_summary.{md,json}`.
 
-### 7.27 6-7 옛 두 단계 시나리오 RL(보조)
+### 9.8 Step 6-7: earlier two-phase scenario with RL
 
 ```bash
 TRAIN=(experiments/train_menu_rl.py --seed 0 --rounds 30 --episodes 8 --workers $W --q-init -6 --worker-python $PY)
@@ -873,127 +1211,74 @@ $CPY experiments/rerun_chain.py stamp --step 6-7 --output $S2/eval
 $CPY experiments/rerun_chain.py stamp --step 6-7 --output $S2/s2_oracle
 ```
 
-### 7.28 6-8 진입 기전과 선택 정책(표 XIII, 표 XIV)
+### 9.9 Outputs of main-section steps not reported in the paper
 
-- 입력: 6-3(`--eval`), 6-4(`--lag`), 6-2(정책 폴더, `--checkpoint-root`). 추가 세트 A(seed 40–49)를 쓴다.
-- 관문: 관문 작업이 6-3, 6-4의 같은 기록과 바이트 동일(`compat`).
-
-```bash
-# 진입 기전(표 XIII)
-$CPY experiments/rl_capture_followup.py plan-mechanism --out $M --eval $E --lag $L --tick-accel
-$CPY experiments/rl_capture_followup.py run --out $M --subset gate --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py compat --out $M
-$CPY experiments/rl_capture_followup.py run --out $M --subset main --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py summarize-mechanism --out $M
-# 선택 정책(표 XIV)
-$CPY experiments/rl_capture_followup.py select --eval $E --checkpoint-root $C
-$CPY experiments/rl_capture_followup.py plan-selected --out $S --eval $E --checkpoint-root $C --tick-accel
-$CPY experiments/rl_capture_followup.py run --out $S --subset gate --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py compat --out $S
-$CPY experiments/rl_capture_followup.py run --out $S --subset main --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py summarize-selected --out $S --mechanism $M
-```
-
-- 각 `plan-*`에 `--dry-run`을 주면 작업 수만 확인한다.
-
-### 7.29 오프라인 DQN 손실 적합(6.7절)
-
-```bash
-$CPY experiments/offline_dqn_loss_fit.py --runs-root $C --out $OF
-```
-
-- 시뮬레이션 없이 6-2의 DQN 전이 기록으로 손실 함수만 바꿔 다시 적합한다. 출력 `summary.md`, `summary.json`, `per_policy.csv`.
-
-### 7.30 6-9 오차 자르기 해제 DQN 재학습과 6-10 평가(표 XIV, 6.6절)
-
-```bash
-for s in $(seq 1 10); do
-  $CPY experiments/train_menu_rl.py "${ARGS[@]}" --algo dqn --seed $s --huber-delta 1e9 --tick-accel \
-       --worker-python $PY --workers $W --out $C69/main_dqn_s$s
-done
-$CPY experiments/rl_capture_followup.py plan-retrain --out $P610 --eval $E --train-root $C69 --tick-accel
-$CPY experiments/rl_capture_followup.py run --out $P610 --subset gate --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py compat --out $P610
-$CPY experiments/rl_capture_followup.py run --out $P610 --subset main --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py summarize-retrain --out $P610 --mechanism $M --selected $S
-```
-
-- `--huber-delta 1e9`는 Huber 손실의 기울기 자르기를 사실상 끈다(기본 1).
-
-### 7.31 6-11 밀도 증가를 아는 개수 기반 규칙(표 XV)
-
-- 사전에 고정한 규칙을 추가 세트 B(seed 50–59)에서 평가한다.
-
-```bash
-$CPY experiments/rl_capture_followup.py plan-rule --out $U --eval $E --rule-ref $RR --lag $L --tick-accel
-$CPY experiments/rl_capture_followup.py run --out $U --subset gate --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py compat --out $U
-$CPY experiments/rl_capture_followup.py run --out $U --subset main --workers $W --python $PY
-$CPY experiments/rl_capture_followup.py summarize-rule --out $U
-```
-
----
-
-## 8. 그림 다시 만들기
-
-`experiments/paper_a_figures.py`가 그림 2–7을 만든다(그림 1은 원고 저장소의 개념도라 여기 없다).
-각 그림은 `.pdf`, `.png`(300 dpi), `.json`(그림에 쓴 수치)으로 나온다.
-
-```bash
-# 논문과 같은 판형(2단 논문의 한 단 폭)으로 전부
-$CPY experiments/paper_a_figures.py --fig all --compact --root $R --out $R/_figures
-# 그림 하나만
-$CPY experiments/paper_a_figures.py --fig fig_capture --compact --root $R --out $R/_figures
-# matplotlib 없이 수치 JSON만
-$CPY experiments/paper_a_figures.py --fig all --data-only --root $R --out $R/_figures
-```
-
-| 논문 그림 | `--fig` 값 | 파일 |
+| Content | Step | Where to read |
 |---|---|---|
-| 그림 2 | `fig_scenarios` | `fig_scenarios.pdf` |
-| 그림 3 | `fig4_best_map` | `fig4_best_map.pdf` |
-| 그림 4 | `fig_capture` | `fig_capture.pdf` |
-| 그림 5 | `fig_boundary_actions` | `fig_boundary_actions_1col.pdf`(논문에 쓴 판) |
-| 그림 6 | `fig_delay_be` | `fig_delay_be.pdf` |
-| 그림 7 | `fig_3gpp_pdb` | `fig_3gpp_pdb.pdf` |
+| 16,000 B frame (group) completion delay p95 in static runs | 4-5b | `$GC/summary.md` |
+| 16,000 B frame completion delay in the arrival-pattern comparison, the BE AIFSN comparison with P-EDCA disabled, and the switching scenarios | 4-2, 4-3, 5-3, 6-3 | Section 3 of `$R42/main/summary/summary.md`; section 4 of `$R43/main/summary/summary.md`; section 8 of `$R53/main/summary/summary.md`; section `## 16000 B 묶음 완료` of `$E/summary/summary.md` |
+| Decomposition of AGILE LOW into its two parameter changes (static, selection set) | 4-5 | `$R45/main/summary/summary.md`, section `## B —` |
+| Full comparison of BE AIFSN 3 and 5 with P-EDCA disabled, and its interaction with P-EDCA | 4-3 | Sections 1 to 3 of `$R43/main/summary/summary.md` |
+| Arrival-pattern comparison on the selection set | 4-2 | Section 1 of `$R42/main/summary/summary.md`, seed 1–3 columns |
+| Capture rate by interval (figure) | 6-3, 6-5 | `--fig fig_capture`: `$E/summary/capture.csv`, `$RR/summary/rule_capture.csv` |
+| VO delay against BE successful bytes (figure) | 6-3, 6-5 | `--fig fig_delay_be`: `$E/summary/summary.json`, `$RR/summary/summary.json`, `$E/summary/capture.csv` |
+| Share of OFF decisions around the interval boundaries of SVO (figure) | 6-3, 6-4, 6-5 | `--fig fig_boundary_actions`, file `fig_boundary_actions_1col.pdf` with `--compact`: the per-decision action records in `$E/tasks/eval-*.json`, `$L/tasks`, `$RR/tasks/rule-beguard-*` (bootstrap seed 20261125) |
+| PDB satisfaction in the 3GPP scenario (figure) | 7-2, 7-6 | `--fig fig_3gpp_pdb`: `$F72/summary/generalization.json`, `$RT/summary/generalization.json` |
+| Validation fluctuation of the retrained DQN | 6-10 | Table under `## 보고만 — 검증 곡선` of `$P610/summary/summary.md` |
 
-- `--compact`는 그림 3–7에 적용된다. 그림 3의 compact 판은 패널 (b)만 남긴다.
-- 스크립트는 폴더 이름(`4-1_default_inefficiency_20261123` 등)을 고정해서 읽는다. 4절의 이름과 다르면 그림이 실패한다.
-- `--help`에 나오는 기본 경로 일부는 원 작성 환경의 경로이므로 `--root`와 `--out`을 항상 명시한다.
+### 9.10 Additional numbers
+
+These results are produced by the steps of Section 7 but are not stated in the paper.
+
+| Content | Value | Step | Where to read |
+|---|---|---|---|
+| Calibration: P-EDCA p99 without a PSRC limit for 5–16 STAs | 8.6–10.0 ms; +17% from 5 to 16 STAs (reported: +18%); 10.0 ms at 12 STAs and 9.6 ms at 13 STAs | P-6 | Output of the one-line command in Section 7.1 (`mode=ds`) |
+| Calibration: EDCA p99 without P-EDCA for 9–16 STAs | 9.8–11.3 ms | P-6 | Same command (`mode=vo`) |
+| BE ratio of A5 to A0 in VO12-BE12-16kB (spread), re-measurement set | 0.409 | 4-5 | `$R45/main/summary/summary.md`, section `## C —`, row C1 |
+| The default with only the QSRC threshold raised to 3 (`a2_cw7-7_ds0_p1_q3`) against A5 in VO12-BE12-16kB (spread), re-measurement set | delay lower than A5 by 0.24 [0.04, 0.43] ms, about 3.7 times the BE successful bytes | 4-5 | `$R45/main/summary/summary.md`, the subsection that starts `### 지연`, row `M1 − QSRC 3` (BE ratio 0.272) |
+| Best item in VO4-BE12-16kB (spread) under BE-protected selection and under selection by delay alone | A2 +21.0% and A2+BE5 +32.6% over the default | 4-4, 4-6 | `$R/_figures/fig4_best_map.json`, `b.conditions[]` (`beguard` and `delay`, `gain_vs_default_pct`) |
+| Arrival pattern, OFF − A0 on the selection set | +0.62 (burst, 12 BE), −10.41 (spread, 12 BE), −0.043 (burst, no BE), −9.21 (spread, no BE) ms | 4-2 | Section 1 of `$R42/main/summary/summary.md`, seed 1–3 columns |
+| 16,000 B frame completion p95 in SVO | DQN 29.85 ms, −5.11 ms vs. P0; P1* 28.99 ms | 6-3, 5-3 | Section `## 16000 B 묶음 완료` of `$E/summary/summary.md`; section 8 of `$R53/main/summary/summary.md` |
+| Median largest validation change of the retrained DQN | 5.9 ms | 6-10 | Table under `## 보고만 — 검증 곡선` of `$P610/summary/summary.md` |
+| Offline refit with rewards divided by 32 (variant C) | 12.0% of low-density states rank an A2- or A3-family item first | Offline fit | `$OF/summary.md`, `## 탐침 전체(step 3–7)`, row `replay` `C` |
 
 ---
 
-## 9. 시험 실행
+## 10. Running the tests
 
 ```bash
-python3 -m pytest -q                        # pyproject 설정으로 -n auto(pytest-xdist) 병렬
-python3 -m pytest -q -n 4                   # 병렬 수 지정
-python3 -m pytest -q -n 0 tests/test_activity.py   # 골든 지문만, 직렬(디버깅용)
+python3 -m pytest -q                        # parallel (-n auto, pytest-xdist) from the pyproject settings
+python3 -m pytest -q -n 4                   # set the number of workers
+python3 -m pytest -q -n 0 tests/test_activity.py   # golden fingerprints only, serial (for debugging)
 ```
 
-- 시험은 약 3,850개이며, 코어 수에 따라 수십 분이 걸릴 수 있다.
-- `tests/test_activity.py`는 기본 설정의 시뮬레이션 결과 해시(골든 지문)를 고정한다. 이 시험이 실패하면 시뮬레이터 동작이
-  논문과 다르다는 뜻이다.
-- 일부 시험은 numpy가 없으면 건너뛴다. 일부는 git 저장소를 전제로 하므로 1.2절처럼 git 클론에서 돌린다.
+- There are about 3,850 tests, which may take tens of minutes depending on the number of cores.
+- `tests/test_activity.py` pins the result hashes (golden fingerprints) of simulations with the default configuration.
+  If this test fails, the simulator behaves differently from the paper.
+- Some tests are skipped without numpy. Some assume a git repository, so run them in a git clone as in Section 1.2.
 
 ---
 
-## 10. 확인 필요 항목 모음
+## 11. Items to be confirmed
 
-다음은 저장소 안의 스크립트만으로 수치나 입력을 확정하지 못한 항목이다.
+These are items whose number or input cannot be fixed with the scripts of this repository alone.
 
-| 항목 | 상태 | 재현 방법(제안) |
+| Item | Status | Proposed way to reproduce |
 |---|---|---|
-| 5-4의 `approval.json` | 원 실행은 저장소 밖 도구로 만들었다. 7.8절에 필드를 적었지만 이 문서의 절차로 처음부터 다시 만들어 본 것은 아니다 | 7.8절의 필드 목록과 `verify_approval`. P-3을 같은 클론에서 먼저 돌려야 계보 대조를 통과한다 |
-| 4.2절 "A2가 OFF보다 1.65–2.09 ms 낮음, 다섯 조건 모두 CI가 0 제외" | 전용 요약이 없다. 선택 세트(seed 1–3)의 대응 차이를 따로 계산했다 | `$R43/main/summary/items.csv`(OFF, BE AIFSN 3)와 `$R44/main/summary45/items.csv`(A2 = `a2_cw3-7_ds0_p4_q1`)의 같은 조건, 같은 seed 기록으로 차이와 95 % CI를 계산 |
-| 5.4절 교차 비용(+91.28, +100.40, +0.86, +3.15) | 저장소 밖의 일회성 계산이다 | 5-1 정적 작업 기록의 `result.secondary.harness_worst_vo_p95_us`와 4-3의 OFF 기록을 대조해 계산 |
-| 6.6절 TabularQ 20.8 ms, 검증값과 평가값의 순위 상관, 상위 3 횟수 | 저장소 밖의 일회성 분석이다(DQN 10.2 → 5.9 ms는 6-10 요약에 있다) | 6-2의 `main_*_s*/validation.csv`(라운드별 검증값)와 6-3 평가값으로 계산. 6-10 `summary.md`의 "검증 곡선의 출렁임" 표가 같은 형식의 비교다 |
-| 6.7절 상태 겹침 분석(에피소드 133개, 할인 이득 범위, 전이 112,000개, 중앙값 −1.89, 50회 중 19회, TabularQ 4회 53.3 ms) | 저장소 밖의 일회성 분석이다 | 6-2의 `transitions.csv`, `episodes.csv`, 6-3의 `tasks/eval-*.json`에서 계산. 133은 6-3 `summary.md` 행동 분포 표의 S_BE DQN "바꿈" 열과 일치한다 |
+| `approval.json` of step 5-4 | In the original run it was created with a tool outside this repository. Section 7.7 lists its fields, but it has not been recreated from scratch with the procedure of this guide | The field list of Section 7.7 and `verify_approval`. Run P-3 first in the same clone so that the lineage check passes |
+| Section 6.6: across the 20 training histories, the five BE AIFSN 5 items had similar per-decision rewards at steady low density, and discounted returns at the density increase were lower for the A2 and A3 families than for the A5 and A0 families and OFF | One-off analysis outside this repository; no summary file contains these values | From `$C/main_*_s*/transitions.csv` (`scenario`, `round`, `worker`, `step`, `composition`, `action_name`, `reward`): mean `reward` per item over the low-density decisions that are not adjacent to a composition change, and the discounted return (γ = 0.9, Table 5) from the first decision after the change from `vo4_be12` to `vo12_be12`, grouped by family (an item and its `-be5` variant) |
 
 ---
 
-## 부록: 원 실행과 이 문서의 차이
+## Appendix: differences between the original runs and this guide
 
-- 원 실행은 여러 기계에 단계를 나눠 돌리고 작업 대기열 도구로 학습을 분배했다. 이 문서는 같은 러너를 한 기계에서 차례로 부르는 명령으로 바꿔 적었다. 결과는 기계와 워커 수에 무관하다.
-- 원 실행의 4-2, 4-3, 4-5, 4-6, 5-2, 5-3, 7-1, 7-2, 7-3, 7-4, 7-6, 8-1은 CPython 교차 확인을 대표 보고로 생략 기록했다. 이 문서의 4-2는 실제 교차 확인을 하도록 적었다(결과 수치는 같다).
-- 6-5의 규칙 항목을 측정 전에 출력해 확인하는 일회성 도구는 저장소에 없다. 7.21절의 `rule_references` 호출로 대신한다.
+- The original runs were split across several machines, and training was distributed with a job queue. This guide
+  rewrites them as commands that call the same runners in order on one machine. The results do not depend on the
+  machine or the number of workers.
+- In the original runs, steps 4-2, 4-3, 4-5, 4-6, 5-2, 5-3, 7-1, 7-2, 7-3, 7-4, 7-6 and 8-1 recorded the CPython
+  cross-check as omitted, based on a representative report. In this guide, step 4-2 performs the actual cross-check
+  (the resulting numbers are the same).
+- The one-off tool that printed the rule items of 6-5 before measuring is not in the repository. The call to
+  `rule_references` in Section 7.20 replaces it.
+- Some in-text numbers were computed by one-off analyses in the original work. Section 7.25 gives commands that
+  reproduce them from the stored records; one remaining item is listed in Section 11.
