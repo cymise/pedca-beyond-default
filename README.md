@@ -1,5 +1,7 @@
 # pedca-beyond-default
 
+**English** | [한국어](README.ko.md)
+
 Code for verifying and reproducing the results of the paper
 **"Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?"**
 
