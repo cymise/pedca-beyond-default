@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-논문 **"Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?"**
+논문 **"Beyond the Default: When Does Adaptive Prioritized EDCA Pay Off in Next-Generation WLANs?"**
 (기본값을 넘어: 차세대 무선랜 P-EDCA 적응은 언제 이득이 되는가)의 결과를 검증하고 다시 만들기 위한 코드 저장소다.
 
 IEEE 802.11bn(Wi-Fi 8) 초안의 Prioritized EDCA(P-EDCA)를 1 µs 단위 이산 시간 MAC 시뮬레이터로 구현하고,
@@ -15,7 +15,7 @@ IEEE 802.11bn(Wi-Fi 8) 초안의 Prioritized EDCA(P-EDCA)를 1 µs 단위 이산
 ```bibtex
 @article{moon_beyond_default_pedca,
   author  = {Moon, Juseong and Kim, Ronny Yongho},
-  title   = {Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?},
+  title   = {Beyond the Default: When Does Adaptive Prioritized EDCA Pay Off in Next-Generation WLANs?},
   journal = {(to be updated after publication)},
   year    = {(TBD)},
   note    = {DOI: (TBD)}

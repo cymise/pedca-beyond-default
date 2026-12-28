@@ -3,7 +3,7 @@
 **English** | [한국어](README.ko.md)
 
 Code for verifying and reproducing the results of the paper
-**"Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?"**
+**"Beyond the Default: When Does Adaptive Prioritized EDCA Pay Off in Next-Generation WLANs?"**
 
 The repository implements Prioritized EDCA (P-EDCA) from the IEEE 802.11bn (Wi-Fi 8) draft in a discrete-time MAC
 simulator with a 1 µs time step. On top of the simulator, it evaluates static configurations, measures the headroom
@@ -16,7 +16,7 @@ in-text number of the paper.
 ```bibtex
 @article{moon_beyond_default_pedca,
   author  = {Moon, Juseong and Kim, Ronny Yongho},
-  title   = {Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?},
+  title   = {Beyond the Default: When Does Adaptive Prioritized EDCA Pay Off in Next-Generation WLANs?},
   journal = {(to be updated after publication)},
   year    = {(TBD)},
   note    = {DOI: (TBD)}

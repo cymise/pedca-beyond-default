@@ -3,7 +3,7 @@
 **English** | [한국어](REPRODUCE.ko.md)
 
 This guide explains how to regenerate, from this repository, every table and figure and the numbers quoted in the
-text of the paper **"Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?"**.
+text of the paper **"Beyond the Default: When Does Adaptive Prioritized EDCA Pay Off in Next-Generation WLANs?"**.
 Run all commands **from the repository root**.
 
 Contents

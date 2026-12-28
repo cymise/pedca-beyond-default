@@ -2,7 +2,7 @@
 
 [English](REPRODUCE.md) | **한국어**
 
-이 안내는 논문 **"Beyond The Default: When Does Adaptive Prioritized EDCA Pay Off In Next-Generation WLANs?"** 의
+이 안내는 논문 **"Beyond the Default: When Does Adaptive Prioritized EDCA Pay Off in Next-Generation WLANs?"** 의
 모든 표와 그림, 본문에 인용한 수치를 이 저장소에서 다시 만드는 방법을 설명한다.
 명령은 모두 **저장소 루트에서** 실행한다.
 
